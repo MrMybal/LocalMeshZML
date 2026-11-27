@@ -444,7 +444,8 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
                     }
                     cyui::endCard();
                     if (cyui::beginSection(cyui::trLabel("Advanced generation settings").c_str())) {
-                        cyui::textFaint("%s", cyui::tr("Zero uses the recipe default.").c_str());
+                        cyui::textFaint("%s",
+                                        cyui::tr("Steps and atlas: zero uses the tier default.").c_str());
                         if (cyui::beginProperties("##advanced")) {
                             cyui::property(cyui::tr("Target triangles (0: keep all)").c_str());
                             if (ImGui::InputInt("##target-faces", &form.target_faces)) {

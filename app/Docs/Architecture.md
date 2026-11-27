@@ -49,6 +49,13 @@ checks. The reserve is the smaller of 8 GiB and one quarter of physical memory.
 Large tensor staging buffers are released after writing their private input files,
 before the neural worker allocates its device buffers.
 
+Generation admission requires six GiB of working headroom in addition to the RAM
+reserve. The trusted C++ host can supply a known workload estimate; the unshipped
+protocol tests use 128 MiB for their tiny synthetic tensors, so they can run in the
+small validation VM. Desktop, CLI and real-model validators keep the six-GiB default.
+This estimate is not accepted from job arguments or runtime settings. OS quotas and
+the watcher of actual available RAM stay active for fixtures too.
+
 Runtime settings are in `data/settings/zml-runtime.json`, edited through the UI.
 Original engine ZML configurations can be imported. The additional
 `pipeline_descriptor` points to the original pipeline JSON holding the latent
@@ -75,9 +82,15 @@ claims of numerical equivalence with the original Python implementation.
 Triangle reduction runs before UV generation, matching the original finishing
 sequence. Its default target is 50,000; zero keeps all surface triangles. The quad
 OBJ preserves the original grid connectivity independently of GLB simplification.
-FQMR uses serialized working arrays with cooperative cancellation and releases
-them after each operation. Job resource estimates allow for large sparse tensors;
-the native queue does not reserve system RAM or GPU memory across applications.
+meshoptimizer 1.3 performs quadric reduction with updated vertex positions and
+cooperative cancellation. Intersecting or excessively dense grids are first
+reconstructed as a solid on a 256-cell voxel grid. This can merge thin features or
+small gaps. Coincident opposite triangles left by reduction are cancelled, unused
+vertices removed and normals rebuilt. The native host checks the triangle budget
+before starting xatlas, and records repair, resolution and counts in
+`geometry_processing`. A failed reduction stops the job before expensive UV work.
+Job resource estimates allow for large sparse tensors; the native queue does not
+reserve system RAM or GPU memory across applications.
 
 The optional runtime setting `retain_decoded_checkpoint` is off by default. During
 development it retains sampled latents before VAE and the two decoded sparse fields

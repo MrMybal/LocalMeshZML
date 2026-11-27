@@ -264,9 +264,7 @@ Json generate(RunContext &c, const Json &p) {
     std::string tier = p.value("tier", "draft");
     c.config.validate(tier);
     background_policy();
-    if (available_memory() < reserved_memory() + uint64_t(6) * 1024 * 1024 * 1024)
-        throw cymcp::Error("ResourcePressure",
-                           "Not enough free memory to generate while keeping other applications responsive");
+    c.generation_memory.admit(available_memory(), reserved_memory());
     if (p.contains("views") && !p["views"].empty())
         throw cymcp::Error("UnsupportedRecipe",
                            "Camera-aware four-view fusion is not yet ported to the native host");
@@ -294,7 +292,9 @@ Json generate(RunContext &c, const Json &p) {
                       const Floats &conditioning, const Floats &concat, int width, const std::string &sampler,
                       int count, float guidance, float start, float extent) {
         auto params = args.at(sampler).at("params");
+        c.progress(start, "Preparing " + key + " on " + c.config.backend);
         Flow flow(c, key, profile, coords.size(), conditioning.size() / 1024, width);
+        c.progress(start, "Sampling " + key);
         auto interval = params.value("guidance_interval", std::array<float, 2>{0, 1});
         return sample_euler(flow, coords, {conditioning}, concat, width, count, guidance,
                             params.value("rescale_t", 1.f), interval, params.value("guidance_rescale", 0.f),
@@ -388,7 +388,7 @@ Json generate(RunContext &c, const Json &p) {
         quad_geometry = mesh;
     auto source_faces = mesh.indices.size() / 3;
     c.progress(86, "Reducing surface triangles");
-    simplify_mesh(mesh, target_faces, c.cancel);
+    simplify_mesh(mesh, target_faces, c.cancel, c.progress);
     if (c.log)
         c.log("Native surface: " + std::to_string(source_faces) + " -> " +
               std::to_string(mesh.indices.size() / 3) + " triangles");
@@ -416,6 +416,7 @@ Json generate(RunContext &c, const Json &p) {
         {"mimeType", "model/gltf-binary"},
         {"faces", mesh.indices.size() / 3},
         {"source_faces", source_faces},
+        {"geometry_processing", mesh.processing},
         {"vertices", mesh.vertices.size()},
         {"seed", seed},
         {"tier", tier},

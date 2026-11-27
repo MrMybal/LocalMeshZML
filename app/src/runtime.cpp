@@ -125,6 +125,7 @@ Json manifest() {
                      {"seed", field("integer")},
                      {"faces", field("integer")},
                      {"source_faces", field("integer")},
+                     {"geometry_processing", field("object")},
                      {"vertices", field("integer")},
                      {"quad_obj", field("string")},
                      {"quad_count", field("integer")},
@@ -263,7 +264,8 @@ struct Runtime::Job {
     double execution_timeout = 0;
     int priority = 3;
 };
-Runtime::Runtime(fs::path r) : root(fs::absolute(std::move(r))) {
+Runtime::Runtime(fs::path r, GenerationMemory memory)
+    : root(fs::absolute(std::move(r))), generation_memory_(memory) {
     background_policy();
     fs::create_directories(root / "data/jobs");
     fs::create_directories(root / "data/settings");
@@ -446,6 +448,7 @@ void Runtime::work() {
                                                         : std::vector<std::string>{j->credential})
                                        << '\n';
                                }};
+            context.generation_memory = generation_memory_;
             if (j->data["operationId"] == "install_models") {
                 outputs = install_models(context, root, j->data.at("parameters"), j->credential);
                 rescan_models();

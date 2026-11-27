@@ -89,7 +89,8 @@ int main(int argc, char **argv) {
             v.position = {v.position.x, v.position.z, -v.position.y};
         write_obj(obj, quads);
         std::cout << "Extracted " << source_faces << " triangles\n" << std::flush;
-        simplify_mesh(mesh, argc >= 4 ? std::stoi(argv[3]) : j.value("target_faces", 50000), context.cancel);
+        simplify_mesh(mesh, argc >= 4 ? std::stoi(argv[3]) : j.value("target_faces", 50000), context.cancel,
+                      context.progress);
         std::cout << "Reduced to " << mesh.indices.size() / 3 << " triangles\n" << std::flush;
         bake_material(mesh, texture, j.at("resolution"), j.at("texture_size"), context.cancel,
                       context.progress);
@@ -99,6 +100,7 @@ int main(int argc, char **argv) {
         write_json(report, {{"mesh_file", utf8(output)},
                             {"quad_obj", utf8(obj)},
                             {"source_faces", source_faces},
+                            {"geometry_processing", mesh.processing},
                             {"faces", mesh.indices.size() / 3},
                             {"vertices", mesh.vertices.size()},
                             {"seed", j.value("seed", 0u)},

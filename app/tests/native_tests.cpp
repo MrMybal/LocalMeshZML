@@ -44,6 +44,12 @@ int main(int argc, char **argv) {
         auto policy = background_policy();
         require(policy.at("priority") == "Low" && policy.at("processors").get<int>() <= 2,
                 "Background CPU affinity and priority are enforced");
+        constexpr uint64_t gib = uint64_t(1024) * 1024 * 1024;
+        GenerationMemory{}.admit(14 * gib, 8 * gib);
+        require(GenerationMemory{}.working_bytes == 6 * gib,
+                "Production admission reserves six GiB in addition to free-memory headroom");
+        fails([&] { GenerationMemory{}.admit(14 * gib - 1, 8 * gib); }, "ResourcePressure");
+        fails([&] { GenerationMemory{}.admit(UINT64_MAX, UINT64_MAX); }, "ResourcePressure");
         fs::create_directories(temporary);
         Form form;
         Json form_values = {{"image", "photo é.png"}, {"tier", "high"},       {"seed", 42},
@@ -148,6 +154,49 @@ int main(int argc, char **argv) {
             sphere_volume > 3.7 && sphere_volume < 4.4 &&
                 std::all_of(sphere_edges.begin(), sphere_edges.end(), [](auto &e) { return e.second == 2; }),
             "Simplification preserves a closed sphere and its orientation and volume");
+        Sparse lattice;
+        lattice.width = 7;
+        for (int x = 0; x < 8; x++)
+            for (int y = 0; y < 8; y++)
+                for (int z = 0; z < 8; z++) {
+                    lattice.coords.push_back({x, y, z});
+                    lattice.values.insert(lattice.values.end(), {0, 0, 0, 1, 1, 1, 1});
+                }
+        // Dense intersecting interior sheets can stop ordinary edge collapse.
+        // UV generation must receive the requested budget, not millions of faces.
+        auto repaired_lattice = extract_mesh(lattice, 8);
+        simplify_mesh(repaired_lattice, 64, {});
+        require(repaired_lattice.indices.size() / 3 <= 66 &&
+                    repaired_lattice.processing.at("budget_hit") == true,
+                "Intersecting dual-grid surface reaches its triangle budget before UV generation");
+        double lattice_volume = 0;
+        std::map<std::pair<uint32_t, uint32_t>, int> lattice_edges;
+        for (std::size_t i = 0; i < repaired_lattice.indices.size(); i += 3) {
+            auto a = repaired_lattice.indices[i], b = repaired_lattice.indices[i + 1],
+                 c = repaired_lattice.indices[i + 2];
+            lattice_volume +=
+                dot(repaired_lattice.vertices[a].position,
+                    cross(repaired_lattice.vertices[b].position, repaired_lattice.vertices[c].position)) /
+                6.;
+            for (auto edge : {std::minmax(a, b), std::minmax(b, c), std::minmax(c, a)})
+                lattice_edges[edge]++;
+        }
+        write_obj(temporary / "repaired-lattice.obj", repaired_lattice);
+        {
+            std::ofstream triangles(temporary / "repaired-lattice.obj", std::ios::app);
+            for (std::size_t i = 0; i < repaired_lattice.indices.size(); i += 3)
+                triangles << "f " << repaired_lattice.indices[i] + 1 << ' '
+                          << repaired_lattice.indices[i + 1] + 1 << ' '
+                          << repaired_lattice.indices[i + 2] + 1 << '\n';
+        }
+        require(lattice_volume > .5 && lattice_volume < .8 &&
+                    std::all_of(lattice_edges.begin(), lattice_edges.end(),
+                                [](auto &edge) { return edge.second == 2; }),
+                "Surface repair retains the outer solid, orientation and closed topology: volume=" +
+                    std::to_string(lattice_volume) + ", bad_edges=" +
+                    std::to_string(std::count_if(lattice_edges.begin(), lattice_edges.end(),
+                                                [](auto &edge) { return edge.second != 2; })) + ", " +
+                    repaired_lattice.processing.dump());
         auto volume_with_unused = cube;
         volume_with_unused.coords.push_back({4, 4, 4});
         volume_with_unused.values.insert(volume_with_unused.values.end(), {0, 0, 0, 1, 1, 1, 1});
@@ -348,7 +397,9 @@ int main(int argc, char **argv) {
                     "Flow normalization uses exact E4M3 values");
         }
         fs::copy_file(path(argv[1]) / "app/CMakeLists.txt", root / "app/CMakeLists.txt");
-        Runtime runtime(root);
+        // Fixture tensors occupy MiB, not the multi-GiB resident trained networks.
+        // OS quotas and the actual free-RAM reserve watcher remain active.
+        Runtime runtime(root, GenerationMemory{128 * 1024 * 1024});
         auto actor = "alice", other = "bob";
         fails([&] { Runtime duplicate(root); }, "Busy");
         auto session = runtime.session(actor, false), temporary_session = runtime.session(actor, true);

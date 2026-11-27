@@ -144,6 +144,11 @@ uint64_t reserved_memory() {
 #endif
     return std::min<uint64_t>(8 * gib, total / 4);
 }
+void GenerationMemory::admit(uint64_t available, uint64_t reserve) const {
+    if (available < reserve || available - reserve < working_bytes)
+        throw cymcp::Error("ResourcePressure",
+                           "Not enough free memory to generate while keeping other applications responsive");
+}
 MemoryWatch::MemoryWatch(const cymcp::Cancellation &cancel)
     : thread_([cancel, pressure = pressure_](std::stop_token stop) {
           int low = 0;

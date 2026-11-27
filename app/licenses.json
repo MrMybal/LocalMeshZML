@@ -92,5 +92,11 @@
     "name": "Fast Quadric Mesh Simplification",
     "license": "MIT",
     "url": "https://github.com/sp4cerat/Fast-Quadric-Mesh-Simplification"
+  },
+  {
+    "name": "meshoptimizer",
+    "license": "MIT",
+    "url": "https://github.com/zeux/meshoptimizer",
+    "notes": "Native surface reconstruction and quadric reduction; source and cancellation patch bundled."
   }
 ]

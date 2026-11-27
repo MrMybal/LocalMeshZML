@@ -35,13 +35,18 @@ CUDA est conservée dans `data/reports/zml-runtime-gpu-before-background.json`.
 L’onglet permet d’importer une configuration, choisir CPU/CUDA/ROCm/Vulkan, les
 poids préparés, le descripteur du pipeline et les plugins natifs. Chaque worker
 vérifie son placement effectif ; un fichier manquant ou un mauvais périphérique
-arrête le traitement. La validation complète d’une génération réelle est en cours ;
-consulter `app/Docs/Validation.md` pour les preuves et les limites exactes.
+arrête le traitement. Un premier résultat réel draft sur CPU est exporté et vérifié
+sous Windows : samouraï, 36 089 triangles, GLB sans erreur ni avertissement Khronos.
+Les inférences puis la finition reprise depuis leur sauvegarde sont documentées
+dans `app/Docs/Validation.md`. La qualité et la parité avec le moteur original
+restent à évaluer sur davantage d’images.
 
 **Générer** : choisir une photo, un palier, une graine et lancer. Les réglages avancés
 permettent les étapes/guidages, l’atlas, l’échelle réelle et l’OBJ quadrangulaire.
 La réduction du GLB vise 50 000 triangles par défaut ; zéro conserve la surface
 complète. L’OBJ conserve les quads d’origine indépendamment de cette réduction.
+Les surfaces denses ou entrecroisées passent par une reconstruction voxel à 256
+cellules avant réduction ; les détails ou espaces plus fins peuvent être fusionnés.
 Le GLB terminé s’ouvre dans la vue 3D. Orbite : glisser gauche ; zoom : molette ;
 translation : milieu ; déplacement : WASD/ZQSD ; cadrage : F ; pivot : double clic.
 Les scènes et l’exposition règlent l’aperçu. Export result copie les résultats vers

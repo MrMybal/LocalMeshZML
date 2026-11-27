@@ -1,4 +1,4 @@
-# Validation — 2026-11-27
+# Validation — 2026-11-28
 
 This document distinguishes real trained-model execution from deterministic protocol
 fixtures. The product remains experimental and is not a full LocalMesh Engine port.
@@ -10,7 +10,7 @@ executables compile. Linux x64: actual Ninja/GCC build and CTest in the existing
 Ubuntu VM (glibc 2.39). The French desktop also renders with SDL's software driver.
 No Python or PyTorch is embedded, launched or imported by either application.
 
-94 native checks pass on Windows under the enforced background budget. The previous
+99 native checks pass on Windows under the enforced background budget. The previous
 Linux desktop build passed 89 checks; the updated Linux build is in progress.
 Checks cover real Core C++ dispatch, stdio and HTTP MCP discovery,
 isolation between clients, automatic private input copies, export-before-cleanup,
@@ -22,6 +22,8 @@ tested with deterministic C++ worker fixtures; fixture executables are never inc
 
 The simplification regression reduces a subdivided closed sphere to 256 triangles
 and checks its closed topology, outward orientation and retained volume.
+An intersecting interior dual-grid regression also checks the triangle budget,
+closed exterior volume and removal of coincident opposite triangles.
 Additional checks verify inherited OS resource limits, the TRELLIS.2 roughness
 channel and native replay of a private sampled-latent checkpoint through VAE,
 geometry, UV and material export. Replay tests use deterministic protocol fixtures.
@@ -49,20 +51,27 @@ The VAE tests use 513 sparse rows to exercise both full and partial 512-row tile
 These are small-input integration checks, not full-image quality comparisons.
 Every result has finite-value, exact byte-count and CPU placement verification.
 
-Full generation validation is ongoing. A first real run exposed an FP8 flow
-normalization preparation mismatch; the native converter was corrected and a
-regression test added. A later real run completed all three diffusion samplers and
-reached the fourth shape VAE subdivision, where the initial four-million-cell
-budget stopped it. The budget is now configurable in the UI and defaults to eight
-million cells. Two subsequent runs completed all neural stages and produced
-4,427,349 decoded cells, then spent excessive time in UV generation. The native
-port now restores the original engine's pre-UV triangle reduction and compacts
-unused interior vertices. A fresh generation includes an opt-in private decoded
-checkpoint so finishing can be retested without repeating inference.
-A completed real image-to-GLB result is required before
-claiming successful trained-model generation or quality parity.
+The actual draft CPU validation used the original samurai/front.png, seed 42,
+eight steps per sampler and a 2048 texture atlas. All neural stages completed,
+with 61 verified CPU placement records and 4,427,324 decoded rows for each sparse
+field. The native FP8 preparation fixes rank-two normalization gains without
+widening linear weights. Private sampled and decoded checkpoints permit replay
+without repeating inference.
 
-CPU has passed the small-input trained-model tests above; full CPU image-to-GLB,
+The first dense surface defeated ordinary edge collapse. Its saved decoded
+fields were replayed through the corrected production finishing primitives:
+15,114,094 source triangles, voxel reconstruction at 256, QEM, duplicate-face
+cleanup, xatlas and sparse material baking. The result has 36,089 triangles,
+50,572 UV vertices and embedded 2048 base-color and metallic/roughness PNGs.
+The official Khronos glTF validator reports zero errors and zero warnings.
+The actual model was reopened in the native French desktop using SDL software
+rendering and a hidden window. The viewer now preserves aspect ratio and tiles
+its image quad to avoid SDL's software triangle-area integer overflow.
+This establishes a real checkpoint-to-GLB result with Windows neural origin and
+Windows finishing. The finishing replay is recorded explicitly; no second full
+sampler run was required. It does not establish numerical or visual parity with
+the original engine, or quality for other images and tiers.
+
 ROCm and Vulkan have not been validated end to end. Linux neural inference has not
 been validated; the Linux desktop/host results do not imply that it has.
 
@@ -71,6 +80,10 @@ been validated; the Linux desktop/host results do not imply that it has.
 `data/reports/` contains the Windows and Linux build/test logs, desktop captures,
 native model installation and preparation responses. Retained real-generation
 validation sessions keep `data/jobs/<jobId>/logs/worker.log` after failures.
+The completed real export, finishing report, placement provenance and Khronos
+report are under `data/reports/real-finishing-repair-windows/`. Its source decoded
+checkpoint is retained under the separate `real-generation-background/data/`
+validation root, not the application's ordinary task history.
 Run `app/scripts/validate-generation.ps1` with PowerShell 7 to reproduce a retained
 native generation. The report records actual placement for every successful stage.
 

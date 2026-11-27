@@ -24,7 +24,7 @@ void Viewer::open(const fs::path &p) {
                 (&hi.x)[a] = std::max((&hi.x)[a], (&v.position.x)[a]);
             }
         target_ = (lo + hi) * .5f;
-        distance_ = std::max(.001f, std::sqrt(dot(hi - lo, hi - lo)) * 1.6f);
+        distance_ = std::max(.001f, std::sqrt(dot(hi - lo, hi - lo)) * 1.3f);
         dirty_ = true;
     } catch (const std::exception &e) {
         error_ = e.what();
@@ -161,12 +161,24 @@ void Viewer::draw() {
         render();
     auto available = ImGui::GetContentRegionAvail();
     float aspect = float(width_) / height_;
-    ImVec2 display{std::max(1.f, available.x),
-                   std::max(1.f, std::min(available.y - cyui::dp(40), available.x / aspect))};
+    const float display_height = std::max(1.f, std::min(available.y - cyui::dp(40), available.x / aspect));
+    ImVec2 display{display_height * aspect, display_height};
     auto origin = ImGui::GetCursorScreenPos();
-    ImGui::Image(ImTextureRef(ImTextureID(reinterpret_cast<uintptr_t>(texture_))), display);
+    ImGui::Dummy(display);
     bool hovered = ImGui::IsItemHovered();
     auto &io = ImGui::GetIO();
+    // SDL's software triangle path stores texture-coordinate * area in an int.
+    // A single large image quad can overflow and lose half its image. Small
+    // tiles avoid that limit, including on displays with a large pixel scale.
+    const float tile = 256.f / std::max({1.f, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y});
+    const auto texture = ImTextureRef(ImTextureID(reinterpret_cast<uintptr_t>(texture_)));
+    for (float y = 0; y < display.y; y += tile)
+        for (float x = 0; x < display.x; x += tile) {
+            const float x1 = std::min(x + tile, display.x), y1 = std::min(y + tile, display.y);
+            ImGui::GetWindowDrawList()->AddImage(
+                texture, {origin.x + x, origin.y + y}, {origin.x + x1, origin.y + y1},
+                {x / display.x, y / display.y}, {x1 / display.x, y1 / display.y});
+        }
     if (hovered) {
         if (io.MouseWheel) {
             distance_ = std::max(1e-7f, distance_ * std::exp(-io.MouseWheel * .12f));

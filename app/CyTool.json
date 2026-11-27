@@ -130,6 +130,9 @@
           "faces": {
             "type": "integer"
           },
+          "geometry_processing": {
+            "type": "object"
+          },
           "latent_cells": {
             "type": "integer"
           },

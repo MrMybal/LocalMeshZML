@@ -37,6 +37,15 @@
       "revision": "e82fd13ba31ee090eadc3fca1c0b730a32c3ee38",
       "workingTreeModified": true,
       "relativeDirectory": "../zml_lib"
+    },
+    "meshoptimizer": {
+      "repository": "https://github.com/zeux/meshoptimizer.git",
+      "revision": "9e1f07b159d3cb777f1c67ed31fc11fd117986f4",
+      "tag": "v1.3",
+      "workingTreeModified": true,
+      "relativeDirectory": "app/vendor/meshoptimizer",
+      "archiveSha256": "0a26e578edbe4c392fdc7c41033d50cde2abbf8f598888b1abef6a6333418f49",
+      "localChanges": "Thread-local cooperative cancellation checks, documented in README.localmesh.md"
     }
   },
   "translatedWorkingTreeFiles": {
@@ -68,7 +77,32 @@
     "vendor/fqmr/LICENSE.md": "0740ee1d8869b715e5d492ec4961a415a543f4a556d79b3a9ba6fda4d38c6fd0",
     "vendor/fqmr/README.md": "93f4172522f36f9cbdcb4af960ba1204e229c5db04412d57d6b60ef18a9064dc",
     "vendor/fqmr/REVISION": "dbb0ae04205b8d0045a2d67053ac65654d3f523c3f54801fec34b8c89d1d5c85",
-    "vendor/fqmr/Simplify.h": "97df082aa04ca80692c389d4d5a08f4d78e97591c08c652ec378569c09d6a0c6"
+    "vendor/fqmr/Simplify.h": "97df082aa04ca80692c389d4d5a08f4d78e97591c08c652ec378569c09d6a0c6",
+    "vendor/meshoptimizer/CMakeLists.txt": "36941ce59d286a12458bd0c32e3478ae81f0265146375c04ae53da5b01bef85b",
+    "vendor/meshoptimizer/LICENSE.md": "f03037ca7bad1e3eb7f4a63fa6084a8baabd5ba30d3c239a9a7f35705d873e26",
+    "vendor/meshoptimizer/README.localmesh.md": "daef41b1d3a68c50a7dd6f74a377adfa9f2bc731a6d91e3647b477bf69a04bfb",
+    "vendor/meshoptimizer/src/allocator.cpp": "89ec9325d903d2951440e3fdd0b671cc09f95895a0161c67faea0ae807bc4b43",
+    "vendor/meshoptimizer/src/clusterizer.cpp": "a2775edf77d86a9a5f0ca82f4635ce6ce741bbda79fd9a652ffc8c5dd61d3b0e",
+    "vendor/meshoptimizer/src/indexanalyzer.cpp": "bff37aecb10cefa33f3f6a217413c6ac98899c23e6de5282420c60e6baf786ec",
+    "vendor/meshoptimizer/src/indexcodec.cpp": "2b98ede67ab4731e8ab54da794c46b735d659ea360666fe66bc5725c027fff6e",
+    "vendor/meshoptimizer/src/indexgenerator.cpp": "f362cdcd8af10016333bf699347a9364335987f413f061e5b7e8cafe3b498948",
+    "vendor/meshoptimizer/src/meshletcodec.cpp": "f7bad517cb77a646ba0beef916ac42715c2fe18002f29e12c6cd4ccd5835e678",
+    "vendor/meshoptimizer/src/meshletutils.cpp": "4813a0c9e8648c6de53f317322fa17c9486ff024f186aa9d631e7c60ba96c33e",
+    "vendor/meshoptimizer/src/meshoptimizer.h": "be9660b2452b4a1c25326dffea75cef4d7591fafa439be1a458d07b9319593a7",
+    "vendor/meshoptimizer/src/opacitymap.cpp": "81037b530d10aaac80a43197294aef5b27b3ccf8d1e323c5ccdc0945fc4c5d69",
+    "vendor/meshoptimizer/src/overdrawoptimizer.cpp": "a70412562f991133ce52b2833adee9de0a9029dc45312ada1eb5c2452dc4f3ee",
+    "vendor/meshoptimizer/src/partition.cpp": "cf34f00dd7a550c7b18b31c35d683ac2efb9e1d711bcec411649d311477d4b2d",
+    "vendor/meshoptimizer/src/quantization.cpp": "28282f555d42a118a6735f161b1ba78fcbe0d1810a6a337a399bd8471f79105e",
+    "vendor/meshoptimizer/src/rasterizer.cpp": "2172e0ac82359a19f2880763e2088f51b7ec361b23fb54f743b618691967dbe5",
+    "vendor/meshoptimizer/src/remesher.cpp": "150c8e10ae8aee94755b68115c62b2fc5ae64841abcfe5063d58ca5cfd4158e1",
+    "vendor/meshoptimizer/src/simplifier.cpp": "373a5d7ef7c1802050727ad2cfee3eea6a468135c40e0e1e930b75bc9e1436f4",
+    "vendor/meshoptimizer/src/spatialorder.cpp": "9005ee0069ed8c56797606de80c0cd951ab55ffb608bc3af83c4e5b2517371b1",
+    "vendor/meshoptimizer/src/stripifier.cpp": "e653e6be3a9b821016a1f6a90b756b971422f1246ebd03e60b478251a288bfd4",
+    "vendor/meshoptimizer/src/tangentspace.cpp": "1ba72a59793887e870e5cc2c31b9b3d38296b436ee2fcdfb2c9e409b480e4079",
+    "vendor/meshoptimizer/src/vcacheoptimizer.cpp": "618429ef4db8ab9b16fde4e73dcf425d89452acbf103085478bc8b1761fa6689",
+    "vendor/meshoptimizer/src/vertexcodec.cpp": "6af26a85ed38daffb97d988e9704ffc257c690af05048304044bfc786699550f",
+    "vendor/meshoptimizer/src/vertexfilter.cpp": "780e7f95024b577b8adcb8ee2a2e442294ebd62a1b6aaf37627fc1ff3cac4ff3",
+    "vendor/meshoptimizer/src/vfetchoptimizer.cpp": "aa534bb8150ca27ae229c58a0dc51f85f9acccbc5d4214f4c82edd91fc08e478"
   },
   "dependencyPatches": {
     "CyToolsCore-working-tree.patch": "0952e9405645646f1e05cd66e4b429275ed0c4fa1a9e675a4c1e98490d447fb6",

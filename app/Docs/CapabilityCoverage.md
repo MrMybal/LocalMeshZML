@@ -6,13 +6,13 @@ trained-model inference. All exposed generation fields reach the native implemen
 
 | Engine capability | Native implementation | Evidence / limit |
 |---|---|---|
-| One image, draft / standard / high | C++ `generate`; ZML probes for all networks | Complete native control path; full checkpoints not yet validated |
+| One image, draft / standard / high | C++ `generate`; ZML probes for all networks | Actual draft CPU checkpoints through GLB validated on Windows; standard/high quality unvalidated |
 | BiRefNet foreground | ZML, existing meaningful alpha respected | Image/protocol tests; native interpolation differs from Pillow |
 | DINOv3 conditioning | ZML FP32 tensor protocol | Dimensions / byte count / placement checked |
 | Occupancy, shape, texture diffusion | Native seeded noise, Euler, CFG, time shift, CFG rescale | Native tests; RNG differs from PyTorch, no bit-identical seed claim |
 | Sparse shape / texture VAE | Native 27-neighbor tables and four subdivision guides | Geometry and protocol tests |
 | Material export | Native QEM simplification, xatlas, sparse trilinear bake, PNG, GLB | Export reopened in tests; base color / roughness, metalness forced zero |
-| Triangle budget | Native Fast Quadric Mesh Simplification before UV; 50,000 default, zero keeps the surface | Closed curved-surface count, volume and topology checks |
+| Triangle budget | Native meshoptimizer QEM and dense-surface voxel repair before UV; 50,000 default, zero keeps the surface | Closed sphere and intersecting-grid volume/topology checks; repair can merge sub-grid details |
 | Quad export | Original dual-grid connectivity, companion OBJ | This is not budgeted quad retopology |
 | Per-stage step counts / guidance / atlas size / seed | `generate` schema and advanced form | Applied to native samplers and bake |
 | Real-world size | `real_size_mm` in UI/API | Largest dimension in mm, GLB in meters |

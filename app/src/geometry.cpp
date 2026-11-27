@@ -17,7 +17,9 @@ void orient_quads(Mesh &mesh) {
     struct Owner {
         uint32_t face;
         bool forward;
+        uint8_t incidence = 1;
     };
+    std::size_t nonmanifold_edges = 0;
     std::unordered_map<uint64_t, Owner> edges;
     edges.reserve(mesh.quads.size() * 2);
     std::vector<std::vector<std::pair<uint32_t, bool>>> adjacent(mesh.quads.size());
@@ -27,11 +29,14 @@ void orient_quads(Mesh &mesh) {
             auto key = uint64_t(std::min(a, b)) << 32 | std::max(a, b);
             auto [found, inserted] = edges.emplace(key, Owner{face, a < b});
             if (!inserted) {
+                if (++found->second.incidence == 3)
+                    nonmanifold_edges++;
                 bool same = found->second.forward == (a < b);
                 adjacent[face].emplace_back(found->second.face, same);
                 adjacent[found->second.face].emplace_back(face, same);
             }
         }
+    mesh.processing["nonmanifold_edges"] = nonmanifold_edges;
     std::vector<int8_t> flip(mesh.quads.size(), -1);
     for (uint32_t start = 0; start < mesh.quads.size(); start++) {
         if (flip[start] >= 0)

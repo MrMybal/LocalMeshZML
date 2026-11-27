@@ -17,7 +17,7 @@
   "Fill structure holes": "Combler les trous de structure",
   "Export dual-grid quads (OBJ)": "Exporter les quads de la grille duale (OBJ)",
   "Advanced generation settings": "Paramètres avancés",
-  "Zero uses the recipe default.": "Zéro utilise la valeur du palier.",
+  "Steps and atlas: zero uses the tier default.": "Étapes et atlas : zéro utilise la valeur du palier.",
   "Structure steps": "Étapes de structure",
   "Shape steps": "Étapes de forme",
   "Texture steps": "Étapes de texture",

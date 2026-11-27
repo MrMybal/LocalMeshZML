@@ -38,6 +38,12 @@ std::string timestamp();
 Json background_policy();
 uint64_t available_memory();
 uint64_t reserved_memory();
+// Trusted host estimate, not a runtime setting or job parameter. Small protocol
+// fixtures can supply their actual footprint; production hosts use the default.
+struct GenerationMemory {
+    uint64_t working_bytes = uint64_t(6) * 1024 * 1024 * 1024;
+    void admit(uint64_t available, uint64_t reserve) const;
+};
 class MemoryWatch {
     std::shared_ptr<std::atomic_bool> pressure_ = std::make_shared<std::atomic_bool>(false);
     std::jthread thread_;
@@ -107,6 +113,7 @@ struct Mesh {
     std::vector<uint32_t> indices;
     std::vector<std::array<uint32_t, 4>> quads;
     Image base_color, metallic_roughness;
+    Json processing = Json::object();
 };
 struct RunContext {
     Config config;
@@ -115,6 +122,7 @@ struct RunContext {
     Progress progress;
     Log log;
     Json placements = Json::array();
+    GenerationMemory generation_memory;
     void check() const {
         cancel.check();
     }
@@ -147,7 +155,7 @@ Sparse upsample(const Sparse &, const Floats &combined, std::size_t channels, st
 std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &, const Sparse &, const std::string &,
                                                  const std::vector<Guide> *guided = nullptr);
 Mesh extract_mesh(const Sparse &, int resolution);
-void simplify_mesh(Mesh &, int target_faces, const cymcp::Cancellation &);
+void simplify_mesh(Mesh &, int target_faces, const cymcp::Cancellation &, const Progress & = {});
 void bake_material(Mesh &, const Sparse &, int resolution, int texture_size, const cymcp::Cancellation &,
                    const Progress &progress = {});
 void write_glb(const fs::path &, const Mesh &);
@@ -166,7 +174,7 @@ Json install_models(RunContext &, const fs::path &, const Json &, const std::str
 Json manifest();
 class Runtime {
   public:
-    explicit Runtime(fs::path root);
+    explicit Runtime(fs::path root, GenerationMemory memory = {});
     ~Runtime();
     fs::path root;
     Json host(const Json &request);
@@ -184,6 +192,7 @@ class Runtime {
   private:
     struct Job;
     struct Lifetime;
+    GenerationMemory generation_memory_;
     std::unique_ptr<Lifetime> lifetime_;
     Json controls_;
     Json model_status_ = {{"state", "Pending"}};
