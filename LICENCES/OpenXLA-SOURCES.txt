@@ -1,0 +1,19 @@
+Windows CPU PJRT plugin: pjrt-cpu-fc31477, ABI 0.118.
+Verified upstream binary release:
+https://github.com/r-xla/pjrt-builds/releases/tag/pjrt-cpu-fc31477
+Build recipe:
+https://github.com/r-xla/pjrt-builds/tree/6617b788bddf9a272fd14de759c47a547320845c
+OpenXLA source corresponding to the plugin:
+https://github.com/openxla/xla/tree/fc31477d352ed8edc223648524382f9b10a7699b
+
+The OpenXLA, Eigen and oneDNN licence files were copied unchanged from this
+source revision's LICENSE and third_party/eigen3/LICENSE and
+third_party/mkl_dnn/LICENSE. The Eigen file includes MPL 2.0 and notices.
+Unmodified Eigen source pinned by that revision:
+https://gitlab.com/libeigen/eigen/-/tree/48f0b66cb2c41a392f88be7485205f71b97b1a16
+oneDNN source references are in the OpenXLA revision's
+third_party/mkl_dnn/workspace.bzl.
+
+Linux uses the CPU plugin pinned by the ZML fork, not the Windows DLL.
+Its original artifact and SHA-256 are recorded in platforms/cpu/cpu.bzl
+at the ZML source revision listed in app/zml-probes.lock.json.

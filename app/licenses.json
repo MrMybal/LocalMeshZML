@@ -83,6 +83,12 @@
     "url": "https://github.com/MrMybal/zml_lib"
   },
   {
+    "name": "OpenXLA CPU PJRT plugin",
+    "license": "Apache-2.0 and bundled dependency licences",
+    "url": "https://github.com/openxla/xla",
+    "notes": "Windows plugin comes from the verified pjrt-cpu-fc31477 release; see runtime provenance and LICENCES."
+  },
+  {
     "name": "Fast Quadric Mesh Simplification",
     "license": "MIT",
     "url": "https://github.com/sp4cerat/Fast-Quadric-Mesh-Simplification"

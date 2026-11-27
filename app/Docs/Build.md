@@ -77,6 +77,8 @@ A read token can be entered in memory; it is never saved in a configuration.
 `package-windows.ps1` includes native application binaries, ZML runtime and licence
 notices. It excludes checkpoints, task data, credentials, machine settings, tests
 and build caches. `-WithoutZmlRuntime` explicitly builds a desktop-only archive.
+Windows packaging inherits the same low resource budget as compilation, and writes
+a SHA-256 sidecar next to the archive.
 
 The GUI and a direct local CLI/MCP host share one data directory and an exclusive
 queue lock. When the GUI is open, enable its local service in Options and connect

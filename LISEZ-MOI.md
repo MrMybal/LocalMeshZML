@@ -29,7 +29,9 @@ archives de distribution. Les dix fichiers des trois paliers sont déjà install
 et configurés sur cette machine.
 
 **Runtime ZML** : les cinq probes Windows ont été compilées avec le fork `zml_win`
-et sont installées dans `runtime/zml`. Le runtime local utilise CUDA sur la RTX 3090.
+et sont installées dans `runtime/zml`. Le runtime local est configuré sur CPU pour
+permettre de travailler sur le PC pendant les validations ; l’ancienne configuration
+CUDA est conservée dans `data/reports/zml-runtime-gpu-before-background.json`.
 L’onglet permet d’importer une configuration, choisir CPU/CUDA/ROCm/Vulkan, les
 poids préparés, le descripteur du pipeline et les plugins natifs. Chaque worker
 vérifie son placement effectif ; un fichier manquant ou un mauvais périphérique

@@ -1,5 +1,14 @@
 param([string]$OutputDirectory='', [string]$BinaryDirectory='', [switch]$WithoutZmlRuntime)
 $ErrorActionPreference='Stop'
+if (!$env:LOCALMESH_BACKGROUND_JOB) {
+    $forward = @('-NoProfile', '-File', $PSCommandPath)
+    foreach ($entry in $PSBoundParameters.GetEnumerator()) {
+        if ($entry.Value -is [switch]) { if ($entry.Value) { $forward += '-'+$entry.Key } }
+        else { $forward += @('-'+$entry.Key, [string]$entry.Value) }
+    }
+    & (Join-Path $PSScriptRoot 'Invoke-Limited.ps1') -Executable (Get-Process -Id $PID).Path @forward
+    exit $LASTEXITCODE
+}
 $toolRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (!$OutputDirectory) { $OutputDirectory=Join-Path $toolRoot 'runtime\packages' }
 if (!$BinaryDirectory) {
@@ -26,5 +35,7 @@ if (!$WithoutZmlRuntime) {
 # Checkpoints, machine settings, credentials, jobs, Python, test executables and build caches are excluded.
 $archive=$releaseRoot+'.zip'
 Compress-Archive -LiteralPath $releaseRoot -DestinationPath $archive
-Get-FileHash -LiteralPath $archive -Algorithm SHA256 | Format-List
+$hash=Get-FileHash -LiteralPath $archive -Algorithm SHA256
+($hash.Hash.ToLowerInvariant()+'  '+[IO.Path]::GetFileName($archive)) | Set-Content -LiteralPath ($archive+'.sha256') -Encoding utf8NoBOM
+$hash | Format-List
 Write-Output $archive
