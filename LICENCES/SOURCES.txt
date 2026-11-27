@@ -1,0 +1,9 @@
+CyToolsCore: https://github.com/MrMybal/CyToolsCore
+CyMCPSDK: https://github.com/MrMybal/CyMCPSDK
+nlohmann/json 3.12.0: https://github.com/nlohmann/json
+cpp-httplib 0.66.0: https://github.com/yhirose/cpp-httplib
+PicoSHA2: https://github.com/okdshin/PicoSHA2
+CyMCPSDK HTTP uses libcurl: https://curl.se/libcurl/
+The Windows wheel links libcurl 8.23.0 statically with Windows Schannel for TLS.
+The CyModelHub client still links the system Windows HTTP and cryptographic APIs.
+When redistributing libcurl and additional TLS dependencies, retain their notices.

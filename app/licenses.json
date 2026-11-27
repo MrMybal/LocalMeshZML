@@ -1,0 +1,85 @@
+[
+  {
+    "name": "LocalMeshZML",
+    "license": "Apache-2.0",
+    "notes": "Native application. No model weights are bundled."
+  },
+  {
+    "name": "LocalMesh Engine",
+    "license": "Apache-2.0",
+    "url": "https://github.com/MrMybal/localmesh-engine_zml",
+    "notes": "Native host orchestration, sparse VAE bookkeeping and dual-grid extraction are translated from revision 32987f5966330f70dac19182be1d92ad760a8506. The original Python engine remains unchanged."
+  },
+  {
+    "name": "CyToolsCore and CyMCPSDK",
+    "license": "MIT",
+    "url": "https://github.com/MrMybal/CyToolsCore"
+  },
+  {
+    "name": "CyUI / Dear ImGui",
+    "license": "MIT",
+    "url": "https://github.com/MrMybal/CyUI"
+  },
+  {
+    "name": "ZML / Windows native fork",
+    "license": "Apache-2.0",
+    "url": "https://github.com/MrMybal/zml_win"
+  },
+  {
+    "name": "SDL3",
+    "license": "Zlib",
+    "url": "https://github.com/libsdl-org/SDL"
+  },
+  {
+    "name": "xatlas",
+    "license": "MIT",
+    "url": "https://github.com/jpcy/xatlas"
+  },
+  {
+    "name": "stb",
+    "license": "MIT OR Unlicense",
+    "url": "https://github.com/nothings/stb"
+  },
+  {
+    "name": "JetBrains Mono",
+    "license": "SIL OFL 1.1",
+    "url": "https://github.com/JetBrains/JetBrainsMono"
+  },
+  {
+    "name": "TRELLIS.2 model and code",
+    "license": "MIT",
+    "url": "https://huggingface.co/microsoft/TRELLIS.2-4B"
+  },
+  {
+    "name": "DINOv3 model weights",
+    "license": "DINOv3 License; gated access",
+    "url": "https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m",
+    "notes": "Model terms are separate from application terms. The user must obtain access from the provider."
+  },
+  {
+    "name": "BiRefNet-HR",
+    "license": "MIT",
+    "url": "https://huggingface.co/ZhengPeng7/BiRefNet_HR"
+  },
+  {
+    "name": "CyModelHub native client",
+    "license": "MIT",
+    "url": "https://github.com/MrMybal/CyModelHub",
+    "notes": "Optional client only. The GPL service remains an external application."
+  },
+  {
+    "name": "IREE",
+    "license": "Apache-2.0 WITH LLVM-exception",
+    "url": "https://github.com/iree-org/iree"
+  },
+  {
+    "name": "LLVM / LLD",
+    "license": "Apache-2.0 WITH LLVM-exception",
+    "url": "https://github.com/llvm/llvm-project"
+  },
+  {
+    "name": "ZML model adapters (zml_lib)",
+    "license": "MIT",
+    "url": "https://github.com/MrMybal/zml_lib"
+  }
+]

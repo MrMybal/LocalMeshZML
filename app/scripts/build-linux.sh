@@ -1,0 +1,20 @@
+#!/usr/bin/env sh
+set -eu
+tool_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+project_parent=$(dirname "$tool_root")
+set -- -S "$tool_root/app" -B "$tool_root/runtime/build-linux" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCYUI_SOURCE_DIR="${CYUI_SOURCE_DIR:-$project_parent/CyImgui_Interface}" \
+  -DCYTOOLS_SOURCE_DIR="${CYTOOLS_SOURCE_DIR:-$project_parent/CyToolsCore}" \
+  -DCYMCPSDK_SOURCE_DIR="${CYMCPSDK_SOURCE_DIR:-$project_parent/CyMCPSDK}" \
+  -DCYTOOLS_CYMCP_REVISION=35d2d4fd85982d3d0ba278594e85fa37f325b4f2
+if [ -n "${SDL_SOURCE_DIR:-}" ]; then
+  set -- "$@" "-DSDL_SOURCE_DIR=$SDL_SOURCE_DIR"
+fi
+cmake "$@"
+cmake --build "$tool_root/runtime/build-linux" --target LocalMeshZML LocalMeshZML-cli localmesh_tests localmesh_probe_fixture --parallel
+ctest --test-dir "$tool_root/runtime/build-linux" --output-on-failure
+cp "$tool_root/runtime/build-linux/bin/LocalMeshZML" "$tool_root/LocalMeshZML"
+cp "$tool_root/runtime/build-linux/bin/LocalMeshZML-cli" "$tool_root/LocalMeshZML-cli"
+cp "$tool_root/runtime/build-linux/bin/"*.so* "$tool_root/"
+chmod +x "$tool_root/LocalMeshZML" "$tool_root/LocalMeshZML.sh"

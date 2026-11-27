@@ -1,0 +1,62 @@
+{
+  "format": "localmesh-zml-native-runtime",
+  "schemaVersion": 1,
+  "backend": "cpu",
+  "pjrt": "cpu",
+  "device": "cpu:0",
+  "scratch": "../data/scratch",
+  "pipeline_descriptor": "model-metadata/pipeline.json",
+  "max_sparse_rows": 49152,
+  "max_decoded_rows": 8000000,
+  "environment": {},
+  "stages": {
+    "birefnet_hr": {
+      "probe": "../runtime/zml/bin/birefnet_probe",
+      "weights": "../data/models/prepared/birefnet_hr.safetensors"
+    },
+    "dinov3": {
+      "probe": "../runtime/zml/bin/dinov3_condition",
+      "weights": "../data/models/dinov3/model.safetensors"
+    },
+    "structure": {
+      "probe": "../runtime/zml/bin/trellis_structure",
+      "weights": "../data/models/prepared/structure.safetensors"
+    },
+    "structure_flow": {
+      "probe": "../runtime/zml/bin/trellis2_flow",
+      "weights": "../data/models/prepared/structure_flow.safetensors"
+    },
+    "shape_512": {
+      "probe": "../runtime/zml/bin/trellis2_flow",
+      "weights": "../data/models/prepared/shape_512.safetensors"
+    },
+    "shape_1024": {
+      "probe": "../runtime/zml/bin/trellis2_flow",
+      "weights": "../data/models/prepared/shape_1024.safetensors"
+    },
+    "texture_512": {
+      "probe": "../runtime/zml/bin/trellis2_flow",
+      "weights": "../data/models/prepared/texture_512.safetensors"
+    },
+    "texture_1024": {
+      "probe": "../runtime/zml/bin/trellis2_flow",
+      "weights": "../data/models/prepared/texture_1024.safetensors"
+    },
+    "shape_decode": {
+      "probe": "../runtime/zml/bin/trellis2_vae_probe",
+      "weights": "../data/models/prepared/shape_decode"
+    },
+    "texture_decode": {
+      "probe": "../runtime/zml/bin/trellis2_vae_probe",
+      "weights": "../data/models/prepared/texture_decode"
+    }
+  },
+  "windows_environment": {
+    "ZML_CPU_PJRT_DLL": "../runtime/zml/pjrt/pjrt_cpu.dll",
+    "IREE_PJRT_COMPILER_LIB_PATH": "../runtime/zml/pjrt/IREECompiler.dll",
+    "IREE_LLVM_EMBEDDED_LINKER_PATH": "../runtime/zml/pjrt/ld.lld.exe",
+    "ZML_CUDA_PJRT_DLL": "../runtime/zml/pjrt/iree_pjrt_cuda_dylib.dll",
+    "ZML_ROCM_PJRT_DLL": "../runtime/zml/pjrt/iree_pjrt_rocm_dylib.dll",
+    "ZML_VULKAN_PJRT_DLL": "../runtime/zml/pjrt/iree_pjrt_vulkan_dylib.dll"
+  }
+}

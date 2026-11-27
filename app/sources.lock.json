@@ -1,0 +1,69 @@
+{
+  "format": "localmesh-native-sources",
+  "schemaVersion": 1,
+  "sources": {
+    "localmesh-engine_zml": {
+      "repository": "https://github.com/MrMybal/localmesh-engine_zml.git",
+      "revision": "32987f5966330f70dac19182be1d92ad760a8506",
+      "workingTreeModified": true,
+      "relativeDirectory": "../localmesh-engine_zml"
+    },
+    "CyToolsCore": {
+      "repository": "https://github.com/MrMybal/CyToolsCore.git",
+      "revision": "f135ab2505e396dd08d744d6f9307124d154d46b",
+      "workingTreeModified": true,
+      "relativeDirectory": "../CyToolsCore"
+    },
+    "CyImgui_Interface": {
+      "repository": "https://github.com/MrMybal/CyUI.git",
+      "revision": "1e9ed1f5fb6981fb54644184766c44a3cb93691e",
+      "workingTreeModified": true,
+      "relativeDirectory": "../CyImgui_Interface"
+    },
+    "CyMCPSDK": {
+      "repository": "https://github.com/MrMybal/CyMCPSDK.git",
+      "revision": "35d2d4fd85982d3d0ba278594e85fa37f325b4f2",
+      "workingTreeModified": false,
+      "relativeDirectory": "../CyMCPSDK"
+    },
+    "zml_win": {
+      "repository": "https://github.com/MrMybal/zml_win.git",
+      "revision": "ed3be5bffb1e84cdb9daa50b36959de996dfdeff",
+      "workingTreeModified": false,
+      "relativeDirectory": "../zml_win"
+    },
+    "zml_lib": {
+      "repository": "https://github.com/MrMybal/zml_lib.git",
+      "revision": "e82fd13ba31ee090eadc3fca1c0b730a32c3ee38",
+      "workingTreeModified": true,
+      "relativeDirectory": "../zml_lib"
+    }
+  },
+  "translatedWorkingTreeFiles": {
+    "localmesh_engine/zml_backend.py": "efb2fc701dfea3cf7ed4ef1c61f7d6463c78d70ab4d5203cc47335c3734708a1",
+    "localmesh_engine/zml_sparse_vae.py": "68385cfe64b9f3db8094f51b794e4a30b362f90892963bcaa4f4bc74ba9d3ae5",
+    "localmesh_engine/portable_mesh.py": "2bf0302d3dd715d14a0be3e5fd4e631f69b3e11fa8f4c9a35642e6b5b1bf110c",
+    "localmesh_engine/matting.py": "e3cef6439788662b3633109eab78e571babe973185f8085a994cbb6794e3c00b",
+    "localmesh_engine/pipeline.py": "6678290490c0da1b98490c68297dabe1b26520bb65843f7d085afa2047515318",
+    "localmesh_engine/_vendu_trellis2/trellis2/pipelines/samplers/classifier_free_guidance_mixin.py": "1780182cd7d3c7af3f82b7904aa9c40eb3f632064d77456565c5acccd9598bee"
+  },
+  "SDLRevision": "fa2c02bb6e21974a89ea9824bc53c9932abe5f9c",
+  "notes": "The engine contains pre-existing uncommitted ZML changes; source hashes identify the working tree actually read. No original engine files were edited.",
+  "converterWorkingTreeFiles": {
+    "libraries/birefnet/prepare.py": "d21b002a050de45c5dc85d419f85624f29493aac6bde257c9a138435cb10801a",
+    "libraries/trellis2/prepare.py": "f35a4bde92e3171b4abcd598253b6664889b116d872979e25fbb70f342a3d83e",
+    "libraries/trellis2_vae/prepare.py": "be1a9799ebbdc79bfd678e838e74c059f5ec4f329c00118ebc7a029e53d08cc6"
+  },
+  "vendoredFiles": {
+    "vendor/imgui/imgui_stdlib.cpp": "677bf60458e13c2eee00b0b49453c3ef0f1f73e38930b8dfe4bff92da75f1e18",
+    "vendor/imgui/imgui_stdlib.h": "36aa98f5b89470cf84fe4d548e42cce124fbd27e1f7e3481bbb972bc5a134585",
+    "vendor/imgui/LICENSE.txt": "f20418b409e53c8c9f4e90917ff395554a60320d4dfbf833da89b339cad8628a",
+    "vendor/picosha2/picosha2.h": "b13c180161ffac8d0adc81e033e493c409457c4d1258ab9781ac80579ba3bdd8",
+    "vendor/stb/LICENSE": "eb36e45c704dd0b59730115523e089b051852625b4db0a6fe76c991900af20e7",
+    "vendor/stb/stb_image.h": "deb4f18c9ca21b751a1323019031c94c0bf5ca1d2929ef5913cc56f00aab6e91",
+    "vendor/stb/stb_image_write.h": "a8e7f77f0ccfdc9bac09a71268b131931ff81aafca82c393aeb6aaba10d9e7ca",
+    "vendor/xatlas/LICENSE": "2c16d5b1c2808277fe975b4f70f0fd9afc9b3bcf04e6c676665a82cb2d5579e3",
+    "vendor/xatlas/xatlas.cpp": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4",
+    "vendor/xatlas/xatlas.h": "e7675335ad8ab1c1cc9060ad153cf6b8ba2ee914282044eb5f02c49590218fbd"
+  }
+}

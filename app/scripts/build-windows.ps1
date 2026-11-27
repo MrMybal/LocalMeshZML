@@ -1,0 +1,35 @@
+param(
+    [string]$CyUI = '', [string]$CyToolsCore = '', [string]$CyMCPSDK = '',
+    [string]$SDLSource = '', [string]$CurlDirectory = '',
+    [string]$Configuration = 'Release'
+)
+$ErrorActionPreference = 'Stop'
+$toolRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$projectParent = Split-Path -Parent $toolRoot
+if (!$CyUI) { $CyUI = Join-Path $projectParent 'CyImgui_Interface' }
+if (!$CyToolsCore) { $CyToolsCore = Join-Path $projectParent 'CyToolsCore' }
+if (!$CyMCPSDK) { $CyMCPSDK = Join-Path $projectParent 'CyMCPSDK' }
+$cmakeCommand = Get-Command cmake -ErrorAction SilentlyContinue
+if ($cmakeCommand) { $cmakeExe = $cmakeCommand.Source }
+else {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (!(Test-Path -LiteralPath $vswhere)) { throw 'CMake or Visual Studio 2022 is required.' }
+    $installation = & $vswhere -latest -products '*' -property installationPath
+    $cmakeExe = Join-Path $installation 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
+}
+$buildDir = Join-Path $toolRoot 'runtime\build'
+$options = @('-S', (Join-Path $toolRoot 'app'), '-B', $buildDir, '-G', 'Visual Studio 17 2022', '-A', 'x64',
+    "-DCYUI_SOURCE_DIR=$CyUI", "-DCYTOOLS_SOURCE_DIR=$CyToolsCore", "-DCYMCPSDK_SOURCE_DIR=$CyMCPSDK",
+    '-DCYTOOLS_CYMCP_REVISION=35d2d4fd85982d3d0ba278594e85fa37f325b4f2')
+if ($SDLSource) { $options += "-DSDL_SOURCE_DIR=$SDLSource" }
+if ($CurlDirectory) { $options += "-DCURL_DIR=$CurlDirectory" }
+& $cmakeExe @options
+if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
+& $cmakeExe --build $buildDir --config $Configuration --target LocalMeshZML LocalMeshZML-cli localmesh_tests localmesh_probe_fixture --parallel
+if ($LASTEXITCODE) { throw 'Native compilation failed.' }
+$ctestExe = Join-Path (Split-Path $cmakeExe -Parent) 'ctest.exe'
+& $ctestExe --test-dir $buildDir -C $Configuration --output-on-failure
+if ($LASTEXITCODE) { throw 'Native verification failed.' }
+Copy-Item -LiteralPath (Join-Path $buildDir 'bin\LocalMeshZML.exe'), (Join-Path $buildDir 'bin\LocalMeshZML-cli.exe'), (Join-Path $buildDir 'bin\cytools_communication.dll'), (Join-Path $buildDir 'bin\SDL3.dll') -Destination $toolRoot -Force
+Get-ChildItem -LiteralPath (Join-Path $buildDir 'bin') -Filter '*.dll' -File | Copy-Item -Destination $toolRoot -Force
+Write-Output (Join-Path $toolRoot 'LocalMeshZML.exe')

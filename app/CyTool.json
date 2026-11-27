@@ -1,0 +1,371 @@
+{
+  "author": "Cyberalien",
+  "backends": [],
+  "capabilities": [
+    "jobs",
+    "cancellation"
+  ],
+  "categories": [
+    "3d"
+  ],
+  "concurrency": {
+    "maxWorkers": 1,
+    "policy": "Sequential"
+  },
+  "description": "Native LocalMesh desktop using ZML, CyToolsCore C++ and CyUI. No Python or PyTorch runtime.",
+  "executable": "LocalMeshZML-cli --cli",
+  "id": "cy.tool.localmeshzml",
+  "interfaces": [
+    "Native",
+    "CLI",
+    "HTTP",
+    "MCP",
+    "ImGui"
+  ],
+  "license": "Apache-2.0",
+  "name": "LocalMeshZML",
+  "operations": [
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Generate a textured GLB using native ZML inference. Poll the job until Completed; export results before finishing an AI task.",
+      "id": "generate",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "export_quads": {
+            "default": false,
+            "type": "boolean"
+          },
+          "fill_holes": {
+            "default": true,
+            "type": "boolean"
+          },
+          "image": {
+            "description": "Absolute local PNG/JPEG/WebP image; automatically copied into the private task workspace.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "real_size_mm": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "seed": {
+            "default": -1,
+            "maximum": 2147483647,
+            "minimum": -1,
+            "type": "integer"
+          },
+          "shape_guidance": {
+            "maximum": 30,
+            "minimum": 0,
+            "type": "number"
+          },
+          "steps_shape": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "steps_structure": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "steps_texture": {
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "texture_guidance": {
+            "maximum": 30,
+            "minimum": 0,
+            "type": "number"
+          },
+          "texture_size": {
+            "maximum": 8192,
+            "minimum": 64,
+            "type": "integer"
+          },
+          "tier": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "standard",
+              "high"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "type": "object"
+      },
+      "name": "Generate mesh",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "type": "string"
+          },
+          "decoded_cells": {
+            "type": "integer"
+          },
+          "device": {
+            "type": "string"
+          },
+          "faces": {
+            "type": "integer"
+          },
+          "latent_cells": {
+            "type": "integer"
+          },
+          "mesh_file": {
+            "type": "string"
+          },
+          "mimeType": {
+            "const": "model/gltf-binary"
+          },
+          "native": {
+            "const": true
+          },
+          "pjrt": {
+            "type": "string"
+          },
+          "placements": {
+            "type": "array"
+          },
+          "quad_count": {
+            "type": "integer"
+          },
+          "quad_obj": {
+            "type": "string"
+          },
+          "report_file": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "integer"
+          },
+          "seconds": {
+            "type": "number"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "vertices": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mesh_file",
+          "mimeType",
+          "report_file",
+          "seed",
+          "faces",
+          "vertices",
+          "placements"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": true
+    },
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Inspect configured native probes and prepared model files; this does not prove numerical parity or hardware availability.",
+      "id": "diagnose",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "tier": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "standard",
+              "high"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "Inspect ZML runtime",
+      "outputSchema": {
+        "type": "object"
+      },
+      "permissions": [],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": false
+    },
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Convert a local original checkpoint to the ZML layout without Python. This explicitly installs persistent model weights outside task cleanup.",
+      "id": "prepare_stage",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpoint": {
+            "type": "string"
+          },
+          "model_config": {
+            "default": "",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "birefnet_hr",
+              "structure",
+              "structure_flow",
+              "shape_512",
+              "shape_1024",
+              "texture_512",
+              "texture_1024",
+              "shape_decode",
+              "texture_decode"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "checkpoint"
+        ],
+        "type": "object"
+      },
+      "name": "Prepare native weights",
+      "outputSchema": {
+        "type": "object"
+      },
+      "permissions": [],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": true
+    },
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Download exact pinned model artifacts through CyToolsCore's native CyModelHub client and optionally prepare their ZML checkpoints. Persistent models are never deleted with task files.",
+      "id": "install_models",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "license_accepted": {
+            "default": false,
+            "type": "boolean"
+          },
+          "prepare": {
+            "default": true,
+            "type": "boolean"
+          },
+          "tier": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "standard",
+              "high"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "Install model pack",
+      "outputSchema": {
+        "type": "object"
+      },
+      "permissions": [
+        "network",
+        "filesystemExternal"
+      ],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": true
+    },
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Rescan persistent configured checkpoints and register them in place with the optional shared native model service.",
+      "id": "model_hub_sync",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "name": "Synchronize local models",
+      "outputSchema": {
+        "type": "object"
+      },
+      "permissions": [],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": false
+    },
+    {
+      "canCancel": true,
+      "canRunAsync": true,
+      "description": "Read startup model detection and registration status.",
+      "id": "model_hub_sync_status",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "required": [],
+        "type": "object"
+      },
+      "name": "Shared model status",
+      "outputSchema": {
+        "type": "object"
+      },
+      "permissions": [],
+      "resourceRequirements": {},
+      "supportedBackends": [],
+      "supportsProgress": false
+    }
+  ],
+  "platforms": [
+    {
+      "architecture": "x64",
+      "computeBackends": [
+        "CPU",
+        "CUDA",
+        "ROCm",
+        "Vulkan"
+      ],
+      "os": "Windows",
+      "status": "Experimental"
+    },
+    {
+      "architecture": "x64",
+      "computeBackends": [
+        "CPU",
+        "CUDA",
+        "ROCm",
+        "Vulkan"
+      ],
+      "os": "Linux",
+      "status": "Experimental"
+    }
+  ],
+  "protocolVersion": "1.0",
+  "runtimeRequirements": [],
+  "schemaVersion": 1,
+  "standaloneExecutable": "LocalMeshZML.exe",
+  "tags": [
+    "ZML",
+    "native",
+    "mesh"
+  ],
+  "vendor": "Cyberalien",
+  "version": "0.1.0"
+}
