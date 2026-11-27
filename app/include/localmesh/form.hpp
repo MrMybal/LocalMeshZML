@@ -4,7 +4,7 @@
 namespace lm {
 struct Form {
     std::string image, tier = "draft";
-    int seed = -1, texture = 0, ss = 0, shape = 0, tex = 0;
+    int seed = -1, texture = 0, ss = 0, shape = 0, tex = 0, target_faces = 50000;
     float shape_guidance = 0, texture_guidance = 0, real_size = 0;
     bool holes = true, quads = false, override_shape_guidance = false, override_texture_guidance = false;
     Json parameters() const {
@@ -12,6 +12,8 @@ struct Form {
             {"image", image}, {"tier", tier}, {"seed", seed}, {"fill_holes", holes}, {"export_quads", quads}};
         if (texture)
             p["texture_size"] = texture;
+        if (target_faces != 50000)
+            p["target_faces"] = target_faces;
         if (ss)
             p["steps_structure"] = ss;
         if (shape)
@@ -33,6 +35,7 @@ struct Form {
         holes = p.value("fill_holes", true);
         quads = p.value("export_quads", false);
         texture = p.value("texture_size", 0);
+        target_faces = p.value("target_faces", 50000);
         ss = p.value("steps_structure", 0);
         shape = p.value("steps_shape", 0);
         tex = p.value("steps_texture", 0);

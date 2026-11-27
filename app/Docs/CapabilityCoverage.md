@@ -11,7 +11,8 @@ trained-model inference. All exposed generation fields reach the native implemen
 | DINOv3 conditioning | ZML FP32 tensor protocol | Dimensions / byte count / placement checked |
 | Occupancy, shape, texture diffusion | Native seeded noise, Euler, CFG, time shift, CFG rescale | Native tests; RNG differs from PyTorch, no bit-identical seed claim |
 | Sparse shape / texture VAE | Native 27-neighbor tables and four subdivision guides | Geometry and protocol tests |
-| Material export | Native xatlas, sparse trilinear bake, PNG, GLB | Export reopened in tests; base color / roughness, metalness forced zero |
+| Material export | Native QEM simplification, xatlas, sparse trilinear bake, PNG, GLB | Export reopened in tests; base color / roughness, metalness forced zero |
+| Triangle budget | Native Fast Quadric Mesh Simplification before UV; 50,000 default, zero keeps the surface | Closed curved-surface count, volume and topology checks |
 | Quad export | Original dual-grid connectivity, companion OBJ | This is not budgeted quad retopology |
 | Per-stage step counts / guidance / atlas size / seed | `generate` schema and advanced form | Applied to native samplers and bake |
 | Real-world size | `real_size_mm` in UI/API | Largest dimension in mm, GLB in meters |
@@ -20,7 +21,7 @@ trained-model inference. All exposed generation fields reach the native implemen
 | Max cascades and Pixal3D extreme | Not ported | Not offered as native recipes |
 | Photo texture projection | Not ported | No fake projection option |
 | Normal-map transfer and retopology | Not ported | No claim of equivalence to the original finishing path |
-| Face budgets / floater cleanup / arbitrary mesh finish | Not ported | No ignored public parameters |
+| Quad retopology budgets / floater cleanup / arbitrary mesh finish | Not ported | No ignored public parameters |
 | CyTools CLI / MCP stdio / local HTTP | CyToolsCore C++ communication + native callback host | Native dispatch and transport checks |
 | Task files, cancellation, private results, explicit exports | Native host | Isolation and lifecycle tests |
 | Python Core scheduler / SQLite history / resource ledger | Not used | Native sequential queue; no GPU reservation across applications |

@@ -5,10 +5,16 @@ L’interface utilise CyUI, le protocole CyToolsCore C++ et des exécutables ZML
 **Aucun Python ni PyTorch n’est nécessaire au fonctionnement.** Le moteur original
 `localmesh-engine_zml` reste dans son dépôt, sans modification.
 
+Les calculs fonctionnent en priorité basse, sur deux processeurs logiques au
+maximum et une seule tâche à la fois. Windows limite aussi l’arbre de processus
+à 5 % de CPU et 16 Gio de mémoire engagée. Le traitement s’arrête si la mémoire
+disponible devient trop faible. Ces limites CPU ne plafonnent pas le GPU : les
+validations pendant l’utilisation du PC emploient le backend CPU.
+
 Cette version 0.1.0 expérimentale porte le chemin une photo : détourage BiRefNet,
 DINOv3, diffusion structure/forme/texture, VAE, UV xatlas, matériaux et export GLB.
 La fusion quatre vues, les cascades max/extreme, la reprojection photo, le transfert
-des normales et le remaillage à budget de faces restent à porter. Ces fonctions
+des normales et la retopologie quadrangulaire restent à porter. Ces fonctions
 ne sont pas proposées comme disponibles. La parité numérique et la qualité finale
 avec le moteur original restent à mesurer.
 
@@ -32,6 +38,8 @@ consulter `app/Docs/Validation.md` pour les preuves et les limites exactes.
 
 **Générer** : choisir une photo, un palier, une graine et lancer. Les réglages avancés
 permettent les étapes/guidages, l’atlas, l’échelle réelle et l’OBJ quadrangulaire.
+La réduction du GLB vise 50 000 triangles par défaut ; zéro conserve la surface
+complète. L’OBJ conserve les quads d’origine indépendamment de cette réduction.
 Le GLB terminé s’ouvre dans la vue 3D. Orbite : glisser gauche ; zoom : molette ;
 translation : milieu ; déplacement : WASD/ZQSD ; cadrage : F ; pivot : double clic.
 Les scènes et l’exposition règlent l’aperçu. Export result copie les résultats vers

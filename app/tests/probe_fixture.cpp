@@ -9,6 +9,10 @@
 using namespace lm;
 int main(int argc, char **argv) {
     try {
+        if (argc == 2 && std::string(argv[1]) == "--resource-policy") {
+            std::cout << background_policy().dump() << '\n';
+            return 0;
+        }
 #ifdef _WIN32
         _setmode(_fileno(stdin), _O_BINARY);
         _setmode(_fileno(stdout), _O_BINARY);
@@ -56,7 +60,12 @@ int main(int argc, char **argv) {
                     for (std::size_t row = 0; row < rows; row++)
                         for (std::size_t channel = 0; channel < outwidth; channel++)
                             output[row * outwidth + channel] =
-                                .1f * value(row * width + channel) + .01f * conditioning + .000001f * t;
+                                .1f * value(row * width + channel) +
+                                .01f * conditioning *
+                                    (std::string(argv[3]).find("variance") != std::string::npos
+                                         ? float(channel + 1)
+                                         : 1.f) +
+                                .000001f * t;
                 }
                 std::cout << placement();
                 std::cout.write(reinterpret_cast<char *>(output.data()), std::streamsize(output.size() * 4));

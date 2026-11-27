@@ -24,12 +24,18 @@ void paragraph(const char *s) {
     ImGui::PopTextWrapPos();
 }
 struct Dialog {
-    std::mutex mutex;
-    bool pending = false, ready = false;
-    std::string selected, error;
+    struct Reply {
+        std::mutex mutex;
+        bool ready = false;
+        std::string selected, error;
+    };
+    // SDL may finish a platform dialog after the application window has closed.
+    std::shared_ptr<Reply> reply;
+    bool pending = false;
     std::function<void(fs::path)> callback;
     static void SDLCALL receive(void *userdata, const char *const *files, int) {
-        auto &self = *static_cast<Dialog *>(userdata);
+        std::unique_ptr<std::shared_ptr<Reply>> owner(static_cast<std::shared_ptr<Reply> *>(userdata));
+        auto &self = **owner;
         std::lock_guard lock(self.mutex);
         if (!files)
             self.error = SDL_GetError();
@@ -41,27 +47,31 @@ struct Dialog {
         if (pending)
             return;
         pending = true;
-        ready = false;
+        reply = std::make_shared<Reply>();
+        auto userdata = new std::shared_ptr<Reply>(reply);
         callback = std::move(done);
         if (folder)
-            SDL_ShowOpenFolderDialog(receive, this, window, nullptr, false);
+            SDL_ShowOpenFolderDialog(receive, userdata, window, nullptr, false);
         else if (save)
-            SDL_ShowSaveFileDialog(receive, this, window, nullptr, 0, nullptr);
+            SDL_ShowSaveFileDialog(receive, userdata, window, nullptr, 0, nullptr);
         else
-            SDL_ShowOpenFileDialog(receive, this, window, nullptr, 0, nullptr, false);
+            SDL_ShowOpenFileDialog(receive, userdata, window, nullptr, 0, nullptr, false);
     }
     void poll() {
         std::function<void(fs::path)> done;
         std::string s, e;
+        if (!reply)
+            return;
         {
-            std::lock_guard lock(mutex);
-            if (!ready)
+            std::lock_guard lock(reply->mutex);
+            if (!reply->ready)
                 return;
-            pending = ready = false;
-            s = std::move(selected);
-            e = std::move(error);
+            pending = reply->ready = false;
+            s = std::move(reply->selected);
+            e = std::move(reply->error);
             done = std::move(callback);
         }
+        reply.reset();
         if (!e.empty())
             throw cymcp::Error("DialogFailed", e);
         if (!s.empty())
@@ -218,6 +228,8 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
     bool model_licenses = false, pause_logs = false;
     std::future<std::string> clipboard_copy;
     auto last_poll = std::chrono::steady_clock::now();
+    auto last_inspect = std::chrono::steady_clock::time_point{};
+    bool configured_ready = false;
     Dialog dialog;
     Viewer viewer(host.renderer);
     if (!open_mesh.empty())
@@ -305,6 +317,15 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
         }
         try {
             dialog.poll();
+            if (std::chrono::steady_clock::now() - last_inspect > std::chrono::seconds(1)) {
+                try {
+                    config.validate(form.tier);
+                    configured_ready = true;
+                } catch (...) {
+                    configured_ready = false;
+                }
+                last_inspect = std::chrono::steady_clock::now();
+            }
             if (clipboard_copy.valid() &&
                 clipboard_copy.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
                 auto text = clipboard_copy.get();
@@ -425,6 +446,12 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
                     if (cyui::beginSection(cyui::trLabel("Advanced generation settings").c_str())) {
                         cyui::textFaint("%s", cyui::tr("Zero uses the recipe default.").c_str());
                         if (cyui::beginProperties("##advanced")) {
+                            cyui::property(cyui::tr("Target triangles (0: keep all)").c_str());
+                            if (ImGui::InputInt("##target-faces", &form.target_faces)) {
+                                form.target_faces = std::clamp(form.target_faces, 0, 2000000);
+                                if (form.target_faces > 0 && form.target_faces < 4)
+                                    form.target_faces = 4;
+                            }
                             for (auto item : {std::pair{"Structure steps", &form.ss},
                                               std::pair{"Shape steps", &form.shape},
                                               std::pair{"Texture steps", &form.tex},
@@ -502,19 +529,16 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
                     }
                     ImGui::TableNextColumn();
                     cyui::beginCard("##requirements", cyui::tr("Before generating").c_str());
-                    cyui::callout(cyui::Tone::info, cyui::tr("Select your ZML probes, prepared checkpoints "
-                                                             "and pipeline descriptor in ZML runtime.")
-                                                        .c_str());
-                    paragraph("All neural networks execute through ZML. This application contains no Python "
-                              "or PyTorch runtime.");
-                    cyui::divider();
-                    paragraph("Native port: one photograph, Euler sampling, PBR GLB and optional dual-grid "
-                              "quad OBJ.");
-                    cyui::callout(cyui::Tone::warning,
-                                  cyui::tr("Numerical parity and full-weight generation still need "
-                                           "validation. Camera-aware four-view fusion, cascade recipes, "
-                                           "photo reprojection and normal-map transfer are not ported yet.")
+                    cyui::callout(configured_ready ? cyui::Tone::success : cyui::Tone::info,
+                                  cyui::tr(configured_ready
+                                               ? "Model files are ready. Choose a reference image."
+                                               : "Install the models from Models, then check ZML runtime.")
                                       .c_str());
+                    paragraph("Use a clear view of one isolated object. A simple background helps.");
+                    cyui::divider();
+                    paragraph("Outputs: textured GLB, with optional quad OBJ.");
+                    paragraph("This version generates from one image. Multi-view and max/extreme modes are "
+                              "unavailable.");
                     cyui::endCard();
                     ImGui::EndTable();
                 }
@@ -758,6 +782,7 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
                 ImGui::EndTabItem();
             }
             if (tab("Options", 5)) {
+                paragraph("Background mode: two CPU processors, low priority and one job at a time.");
                 if (cyui::beginProperties("##preferences")) {
                     cyui::property(cyui::tr("Language").c_str());
                     int language = prefs.value("language", "en") == "fr" ? 1 : 0;

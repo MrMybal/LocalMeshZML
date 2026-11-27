@@ -1,0 +1,150 @@
+diff --git a/libraries/birefnet/model.zig b/libraries/birefnet/model.zig
+index 7b705cc..9c86ad4 100644
+--- a/libraries/birefnet/model.zig
++++ b/libraries/birefnet/model.zig
+@@ -49,10 +49,17 @@ fn imageInput(w: l.Weights, image: Tensor, target: Tensor, level: usize) Tensor
+     return l.conv(w, l.name(&key, "decoder.ipt_blk{d}.conv_out", .{level}), first, 1, @splat(1), true);
+ }
+ 
+-pub fn logits(params: []const Tensor, image: Tensor) Tensor {
++pub fn encode(params: []const Tensor, image: Tensor) [4]Tensor {
++    const w: l.Weights = .{ .schema = &parameters, .tensors = params };
++    return swin.forward(w, image);
++}
++
++pub fn encodeHalf(params: []const Tensor, image: Tensor) [4]Tensor {
++    return encode(params, rt.spatial.bilinearAlignCorners(image, @divExact(image.dim(2), 2), @divExact(image.dim(3), 2)));
++}
++
++pub fn decodeLogits(params: []const Tensor, image: Tensor, primary: [4]Tensor, minor: [4]Tensor) Tensor {
+     const w: l.Weights = .{ .schema = &parameters, .tensors = params };
+-    const primary = swin.forward(w, image);
+-    const minor = swin.forward(w, rt.spatial.bilinearAlignCorners(image, @divExact(image.dim(2), 2), @divExact(image.dim(3), 2)));
+     var pyramid: [4]Tensor = undefined;
+     for (&pyramid, primary, minor) |*features, big, small|
+         features.* = Tensor.concatenate(&.{ big, spatial(small, big) }, 1);
+@@ -88,6 +95,14 @@ pub fn logits(params: []const Tensor, image: Tensor) Tensor {
+     return l.biasAdd(spatial(coarse, image).add(detail), w.get(scope, ".bias"), 1);
+ }
+ 
++pub fn decode(params: []const Tensor, image: Tensor, primary: [4]Tensor, minor: [4]Tensor) Tensor {
++    return decodeLogits(params, image, primary, minor).sigmoid();
++}
++
++pub fn logits(params: []const Tensor, image: Tensor) Tensor {
++    return decodeLogits(params, image, encode(params, image), encodeHalf(params, image));
++}
++
+ pub fn forward(params: []const Tensor, image: Tensor) Tensor {
+     return logits(params, image).sigmoid();
+ }
+diff --git a/libraries/birefnet/probe.zig b/libraries/birefnet/probe.zig
+index f9a4fe2..cab5af8 100644
+--- a/libraries/birefnet/probe.zig
++++ b/libraries/birefnet/probe.zig
+@@ -5,6 +5,73 @@ const birefnet = @import("zml_lib/birefnet");
+ 
+ pub const std_options: std.Options = .{ .log_level = .info };
+ 
++fn runEncoder(session: *const rt.Session, params: rt.checkpoint.Parameters, source: zml.Buffer, comptime forward: anytype) ![4]zml.Buffer {
++    var encoder = try rt.Compiled.init(session, forward, .{ params.tensors, zml.Tensor.fromShape(source.shape()) });
++    defer encoder.deinit(session.allocator);
++    encoder.args.bake(params.buffers);
++    try encoder.run(.{source});
++    var pyramid = encoder.results.get([4]zml.Buffer);
++    errdefer for (&pyramid) |*buffer| buffer.deinit();
++    for (&pyramid) |*buffer| {
++        try buffer.await(session.io);
++        _ = try session.verifyPlacement(buffer);
++    }
++    return pyramid;
++}
++
++fn runDecoder(
++    session: *const rt.Session,
++    params: rt.checkpoint.Parameters,
++    source: zml.Buffer,
++    primary: [4]zml.Buffer,
++    minor: [4]zml.Buffer,
++    comptime forward: anytype,
++    expected: zml.Shape,
++    values: []f32,
++) !u32 {
++    var primary_tensors: [4]zml.Tensor = undefined;
++    var minor_tensors: [4]zml.Tensor = undefined;
++    for (0..4) |i| {
++        primary_tensors[i] = zml.Tensor.fromShape(primary[i].shape());
++        minor_tensors[i] = zml.Tensor.fromShape(minor[i].shape());
++    }
++    var decoder = try rt.Compiled.init(session, forward, .{
++        params.tensors, zml.Tensor.fromShape(source.shape()), primary_tensors, minor_tensors,
++    });
++    defer decoder.deinit(session.allocator);
++    decoder.args.bake(params.buffers);
++    try decoder.run(.{ source, primary, minor });
++    var result = decoder.results.get(zml.Buffer);
++    defer result.deinit();
++    if (!result.shape().eql(expected)) return error.UnexpectedOutputShape;
++    const shards = try session.verifyPlacement(&result);
++    try result.toSlice(session.io, .init(expected, std.mem.sliceAsBytes(values)));
++    return shards;
++}
++
++fn inferStaged(
++    session: *const rt.Session,
++    params: rt.checkpoint.Parameters,
++    input_shape: zml.Shape,
++    output_shape: zml.Shape,
++    input: []const f32,
++    output: []f32,
++    raw: bool,
++) !u32 {
++    var source = try zml.Buffer.fromBytesOpts(session.io, session.platform, input_shape, std.mem.sliceAsBytes(input), .{ .wait = true });
++    defer source.deinit();
++    var primary = try runEncoder(session, params, source, birefnet.encode);
++    defer for (&primary) |*buffer| buffer.deinit();
++    std.log.info("BiRefNet full-resolution Swin pass completed", .{});
++    var minor = try runEncoder(session, params, source, birefnet.encodeHalf);
++    defer for (&minor) |*buffer| buffer.deinit();
++    std.log.info("BiRefNet half-resolution Swin pass completed", .{});
++    return if (raw)
++        runDecoder(session, params, source, primary, minor, birefnet.decodeLogits, output_shape, output)
++    else
++        runDecoder(session, params, source, primary, minor, birefnet.decode, output_shape, output);
++}
++
+ pub fn main(init: std.process.Init) !void {
+     const args = try init.minimal.args.toSlice(init.arena.allocator());
+     if (args.len == 2 and std.mem.eql(u8, args[1], "schema")) {
+@@ -17,8 +84,18 @@ pub fn main(init: std.process.Init) !void {
+         }
+         return writer.interface.flush();
+     }
+-    const raw = args.len == 9 and std.mem.eql(u8, args[8], "--logits");
+-    if (args.len != 8 and !raw) return error.ExpectedBackendWeightsDimsInputOutputAndRepeats;
++    if (args.len < 8) return error.ExpectedBackendWeightsDimsInputOutputAndRepeats;
++    var raw = false;
++    var staged = false;
++    for (args[8..]) |option| {
++        if (std.mem.eql(u8, option, "--logits")) {
++            raw = true;
++        } else if (std.mem.eql(u8, option, "--staged")) {
++            staged = true;
++        } else {
++            return error.UnknownBiRefNetOption;
++        }
++    }
+     const backend = std.meta.stringToEnum(rt.Backend, args[1]) orelse return error.InvalidBackend;
+     if (backend == .auto) return error.ExplicitBackendRequired;
+     const height = try std.fmt.parseInt(i64, args[3], 10);
+@@ -38,7 +115,9 @@ pub fn main(init: std.process.Init) !void {
+     var model = try rt.TensorModel.loadCheckpoint(&session, &birefnet.parameters, args[2], .f16);
+     defer model.deinit();
+     for (0..repeats) |_| {
+-        const shards = if (raw)
++        const shards = if (staged)
++            try inferStaged(&session, model.parameters, input_shape, output_shape, input, values, raw)
++        else if (raw)
+             try model.infer(birefnet.logits, input_shape, output_shape, input, values)
+         else
+             try model.infer(birefnet.forward, input_shape, output_shape, input, values);

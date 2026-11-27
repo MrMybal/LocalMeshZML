@@ -81,14 +81,22 @@ bool purge_job(Json &job, const fs::path &root) {
     return true;
 }
 Json estimate(const Json &p) {
-    return {{"ramBytes", p.value("tier", "draft") == "draft" ? uint64_t(4) * 1024 * 1024 * 1024
-                                                             : uint64_t(8) * 1024 * 1024 * 1024},
-            {"diskBytes", uint64_t(2) * 1024 * 1024 * 1024},
+    return {{"ramBytes", p.value("tier", "draft") == "draft" ? uint64_t(12) * 1024 * 1024 * 1024
+                                                             : uint64_t(24) * 1024 * 1024 * 1024},
+            {"diskBytes", p.value("tier", "draft") == "draft" ? uint64_t(8) * 1024 * 1024 * 1024
+                                                              : uint64_t(16) * 1024 * 1024 * 1024},
             {"vramEstimateKnown", false},
             {"note", "Host estimates only; ZML compiled graph memory depends on weights and sparse rows."}};
 }
 } // namespace
 Json manifest() {
+#ifdef _WIN32
+    constexpr auto standalone = "LocalMeshZML.exe";
+    constexpr auto executable = "LocalMeshZML-cli.exe --cli";
+#else
+    constexpr auto standalone = "LocalMeshZML";
+    constexpr auto executable = "LocalMeshZML-cli --cli";
+#endif
     Json properties = {
         {"image", field("string")},
         {"tier",
@@ -96,11 +104,15 @@ Json manifest() {
         {"seed", {{"type", "integer"}, {"minimum", -1}, {"maximum", 2147483647}, {"default", -1}}},
         {"fill_holes", field("boolean", true)},
         {"export_quads", field("boolean", false)},
+        {"target_faces",
+         {{"type", "integer"},
+          {"default", 50000},
+          {"anyOf", Json::array({{{"const", 0}}, {{"minimum", 4}, {"maximum", 2000000}}})}}},
         {"real_size_mm", {{"type", "number"}, {"exclusiveMinimum", 0}}},
         {"texture_size", {{"type", "integer"}, {"minimum", 64}, {"maximum", 8192}}}};
     properties["image"]["minLength"] = 1;
     properties["image"]["description"] =
-        "Absolute local PNG/JPEG/WebP image; automatically copied into the private task workspace.";
+        "Absolute local PNG/JPEG/BMP image; automatically copied into the private task workspace.";
     for (auto k : {"steps_structure", "steps_shape", "steps_texture"})
         properties[k] = {{"type", "integer"}, {"minimum", 1}, {"maximum", 200}};
     for (auto k : {"shape_guidance", "texture_guidance"})
@@ -112,6 +124,7 @@ Json manifest() {
                      {"report_file", field("string")},
                      {"seed", field("integer")},
                      {"faces", field("integer")},
+                     {"source_faces", field("integer")},
                      {"vertices", field("integer")},
                      {"quad_obj", field("string")},
                      {"quad_count", field("integer")},
@@ -191,8 +204,8 @@ Json manifest() {
         {"vendor", "Cyberalien"},
         {"author", "Cyberalien"},
         {"license", "Apache-2.0"},
-        {"executable", "LocalMeshZML-cli --cli"},
-        {"standaloneExecutable", "LocalMeshZML.exe"},
+        {"executable", executable},
+        {"standaloneExecutable", standalone},
         {"categories", Json::array({"3d"})},
         {"tags", Json::array({"ZML", "native", "mesh"})},
         {"capabilities", Json::array({"jobs", "cancellation"})},
@@ -251,6 +264,7 @@ struct Runtime::Job {
     int priority = 3;
 };
 Runtime::Runtime(fs::path r) : root(fs::absolute(std::move(r))) {
+    background_policy();
     fs::create_directories(root / "data/jobs");
     fs::create_directories(root / "data/settings");
     lifetime_ = std::make_unique<Lifetime>(root / "data/runtime.lock");
@@ -404,8 +418,10 @@ void Runtime::work() {
             j->data["startedAt"] = timestamp();
         }
         auto workspace = path(j->data.at("workspace"));
+        std::unique_lock workload(workload_mutex_);
         Json outputs, error = nullptr;
         std::string state = "Completed";
+        MemoryWatch memory(j->cancellation);
         try {
             if (cymcp::Clock::now() > j->queue_deadline)
                 throw cymcp::Error("QueueTimeout", "Queue deadline exceeded");
@@ -490,8 +506,8 @@ void Runtime::work() {
             }
             j->cancellation.check();
         } catch (const cymcp::Error &e) {
-            state = j->cancellation.cancelled() ? "Cancelled" : "Failed";
-            error = {{"code", e.code},
+            state = memory.pressured() ? "Failed" : j->cancellation.cancelled() ? "Cancelled" : "Failed";
+            error = {{"code", memory.pressured() ? "ResourcePressure" : e.code},
                      {"message",
                       cymcp::redact_error_message(e.what(), j->credential.empty()
                                                                 ? std::vector<std::string>{}
@@ -504,6 +520,13 @@ void Runtime::work() {
                       cymcp::redact_error_message(e.what(), j->credential.empty()
                                                                 ? std::vector<std::string>{}
                                                                 : std::vector<std::string>{j->credential})},
+                     {"recoverable", true}};
+        }
+        memory.stop();
+        if (memory.pressured()) {
+            state = "Failed";
+            error = {{"code", "ResourcePressure"},
+                     {"message", "Stopped to preserve available memory for other applications"},
                      {"recoverable", true}};
         }
         std::fill(j->credential.begin(), j->credential.end(), '\0');
@@ -540,6 +563,7 @@ Json Runtime::request(const std::string &actor, const std::string &method, const
         return {{"native", true},
                 {"pythonRequired", false},
                 {"concurrency", "Sequential"},
+                {"resourcePolicy", background_policy()},
                 {"operations", descriptor["operations"]}};
     if (method == "ListOperations")
         return descriptor.at("operations");
@@ -691,6 +715,8 @@ void Runtime::model_work() {
         }
         Json status;
         try {
+            std::unique_lock workload(workload_mutex_);
+            model_cancellation_.check();
             status = synchronize_models(root, model_cancellation_);
         } catch (const cymcp::Error &error) {
             status = {{"state", error.code == "ServiceUnavailable" ? "Unavailable" : "CompletedWithErrors"},

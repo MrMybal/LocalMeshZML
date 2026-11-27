@@ -13,7 +13,7 @@
     "policy": "Sequential"
   },
   "description": "Native LocalMesh desktop using ZML, CyToolsCore C++ and CyUI. No Python or PyTorch runtime.",
-  "executable": "LocalMeshZML-cli --cli",
+  "executable": "LocalMeshZML-cli.exe --cli",
   "id": "cy.tool.localmeshzml",
   "interfaces": [
     "Native",
@@ -42,7 +42,7 @@
             "type": "boolean"
           },
           "image": {
-            "description": "Absolute local PNG/JPEG/WebP image; automatically copied into the private task workspace.",
+            "description": "Absolute local PNG/JPEG/BMP image; automatically copied into the private task workspace.",
             "minLength": 1,
             "type": "string"
           },
@@ -74,6 +74,19 @@
           "steps_texture": {
             "maximum": 200,
             "minimum": 1,
+            "type": "integer"
+          },
+          "target_faces": {
+            "anyOf": [
+              {
+                "const": 0
+              },
+              {
+                "maximum": 2000000,
+                "minimum": 4
+              }
+            ],
+            "default": 50000,
             "type": "integer"
           },
           "texture_guidance": {
@@ -151,6 +164,9 @@
             "type": "number"
           },
           "seed": {
+            "type": "integer"
+          },
+          "source_faces": {
             "type": "integer"
           },
           "tier": {

@@ -4,6 +4,12 @@ param(
     [string]$Configuration = 'Release'
 )
 $ErrorActionPreference = 'Stop'
+if (!$env:LOCALMESH_BACKGROUND_JOB) {
+    $forward = @('-NoProfile', '-File', $PSCommandPath)
+    foreach ($entry in $PSBoundParameters.GetEnumerator()) { $forward += @('-'+$entry.Key, [string]$entry.Value) }
+    & (Join-Path $PSScriptRoot 'Invoke-Limited.ps1') -Executable (Get-Process -Id $PID).Path @forward
+    exit $LASTEXITCODE
+}
 $toolRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $projectParent = Split-Path -Parent $toolRoot
 if (!$CyUI) { $CyUI = Join-Path $projectParent 'CyImgui_Interface' }
@@ -25,7 +31,7 @@ if ($SDLSource) { $options += "-DSDL_SOURCE_DIR=$SDLSource" }
 if ($CurlDirectory) { $options += "-DCURL_DIR=$CurlDirectory" }
 & $cmakeExe @options
 if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
-& $cmakeExe --build $buildDir --config $Configuration --target LocalMeshZML LocalMeshZML-cli localmesh_tests localmesh_probe_fixture --parallel
+& $cmakeExe --build $buildDir --config $Configuration --target LocalMeshZML LocalMeshZML-cli localmesh_tests localmesh_probe_fixture --parallel 1
 if ($LASTEXITCODE) { throw 'Native compilation failed.' }
 $ctestExe = Join-Path (Split-Path $cmakeExe -Parent) 'ctest.exe'
 & $ctestExe --test-dir $buildDir -C $Configuration --output-on-failure

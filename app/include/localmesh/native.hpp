@@ -9,6 +9,7 @@
 #include <map>
 #include <random>
 #include <span>
+#include <thread>
 #include <unordered_map>
 
 namespace lm {
@@ -16,6 +17,14 @@ namespace fs = std::filesystem;
 using Json = cymcp::Json;
 using Floats = std::vector<float>;
 using Coord = std::array<int, 3>;
+struct CoordHash {
+    std::size_t operator()(const Coord &coordinate) const noexcept {
+        uint64_t hash = 1469598103934665603ull;
+        for (auto axis : coordinate)
+            hash = (hash ^ uint32_t(axis)) * 1099511628211ull;
+        return std::size_t(hash ^ (hash >> 32));
+    }
+};
 using Progress = std::function<void(float, const std::string &)>;
 using Log = std::function<void(const std::string &)>;
 std::string utf8(const fs::path &);
@@ -26,6 +35,24 @@ Floats read_floats(const fs::path &, std::size_t count);
 void write_floats(const fs::path &, std::span<const float>);
 std::string identifier();
 std::string timestamp();
+Json background_policy();
+uint64_t available_memory();
+uint64_t reserved_memory();
+class MemoryWatch {
+    std::shared_ptr<std::atomic_bool> pressure_ = std::make_shared<std::atomic_bool>(false);
+    std::jthread thread_;
+
+  public:
+    explicit MemoryWatch(const cymcp::Cancellation &);
+    void stop() {
+        thread_.request_stop();
+        if (thread_.joinable())
+            thread_.join();
+    }
+    bool pressured() const {
+        return pressure_->load();
+    }
+};
 struct Image {
     int width = 0, height = 0;
     std::vector<unsigned char> rgba;
@@ -42,6 +69,7 @@ struct Config {
     std::map<std::string, Stage> stages;
     std::map<std::string, std::string> environment;
     std::size_t max_sparse_rows = 49152, max_decoded_rows = 8000000;
+    bool retain_decoded_checkpoint = false;
     static Config from_json(const Json &, const fs::path &base);
     Json json() const;
     void validate(const std::string &tier) const;
@@ -92,7 +120,7 @@ struct RunContext {
     }
     fs::path file(const std::string &) const;
     void verify_placement(const std::string &stage, const std::string &message);
-    Floats execute(const std::string &stage, const std::vector<Floats> &inputs,
+    Floats execute(const std::string &stage, std::vector<Floats> inputs,
                    const std::function<std::vector<std::string>(const Stage &, const std::vector<fs::path> &,
                                                                 const fs::path &)> &,
                    std::size_t outputs);
@@ -119,7 +147,9 @@ Sparse upsample(const Sparse &, const Floats &combined, std::size_t channels, st
 std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &, const Sparse &, const std::string &,
                                                  const std::vector<Guide> *guided = nullptr);
 Mesh extract_mesh(const Sparse &, int resolution);
-void bake_material(Mesh &, const Sparse &, int resolution, int texture_size, const cymcp::Cancellation &);
+void simplify_mesh(Mesh &, int target_faces, const cymcp::Cancellation &);
+void bake_material(Mesh &, const Sparse &, int resolution, int texture_size, const cymcp::Cancellation &,
+                   const Progress &progress = {});
 void write_glb(const fs::path &, const Mesh &);
 Mesh read_glb(const fs::path &);
 void write_obj(const fs::path &, const Mesh &);
@@ -166,7 +196,7 @@ class Runtime {
         bool temporary = true;
         bool closing = false;
     };
-    std::mutex mutex_;
+    std::mutex mutex_, workload_mutex_;
     std::condition_variable cv_;
     bool stopping_ = false;
     std::thread thread_;

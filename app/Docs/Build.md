@@ -4,6 +4,9 @@ The source checkouts and revisions used are recorded in `app/sources.lock.json`.
 The original engine contains pre-existing uncommitted ZML work; hashes identify the
 working-tree files translated. The original checkout is not modified by this project.
 
+Relevant pre-existing dependency edits are supplied in `app/dependency-patches`;
+apply them to isolated clean pinned dependency checkouts when reproducing the build.
+
 ## Windows desktop and native host
 
 Use Visual Studio 2022 C++, CMake >= 3.24, CyUI, CyToolsCore, CyMCPSDK, SDL3 and
@@ -16,6 +19,10 @@ pwsh -File app/scripts/build-windows.ps1 -SDLSource D:/path/to/SDL -CurlDirector
 The script configures CMake, builds GUI/console/tests, runs CTest and copies the
 four required native desktop files to the project root. Run `LocalMeshZML.exe`.
 `LocalMeshZML-cli.exe --cli describe` prints the public operation catalogue.
+Compilation is sequential and uses `Invoke-Limited.ps1`: two logical processors,
+low priority, a 5% aggregate CPU quota and a 16 GiB process-tree commitment budget.
+`LocalMeshZML-cli.exe --background-status` reports the native limits. The optional
+`--background-run EXECUTABLE ARGS...` launcher applies them to noninteractive tools.
 
 ## ZML probes
 
@@ -56,6 +63,9 @@ DLLs cannot be used on Linux. Build the same five Bazel targets on Linux against
 Linux-compatible ZML checkout using that project's pinned Bazel/Zig toolchains;
 place the resulting ELF workers in `runtime/zml/bin` and choose Linux PJRT backends.
 Linux neural workers are not part of the tested desktop-only Linux archive.
+The Linux host and workers inherit a maximum of two CPU affinities and nice 15.
+Development builds can use a tighter cgroup quota; the current validation build
+uses CPUQuota=50%, MemoryMax=6G, MemorySwapMax=4G, Nice=19 and idle disk priority.
 
 ## Models and releases
 

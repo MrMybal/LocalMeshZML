@@ -20,6 +20,7 @@ Config Config::from_json(const Json &j, const fs::path &base) {
     c.descriptor = resolve(j.value("pipeline_descriptor", "../data/models/TRELLIS.2-4B/pipeline.json"));
     c.max_sparse_rows = j.value("max_sparse_rows", 49152u);
     c.max_decoded_rows = j.value("max_decoded_rows", 8000000u);
+    c.retain_decoded_checkpoint = j.value("retain_decoded_checkpoint", false);
     auto stages = j.value("stages", Json::object());
     for (auto &[key, value] : stages.items()) {
         auto probe = resolve(value.at("probe"));
@@ -55,6 +56,7 @@ Json Config::json() const {
               {"pipeline_descriptor", utf8(descriptor)},
               {"max_sparse_rows", max_sparse_rows},
               {"max_decoded_rows", max_decoded_rows},
+              {"retain_decoded_checkpoint", retain_decoded_checkpoint},
               {"environment", environment},
               {"stages", Json::object()}};
     for (auto &[k, s] : stages)
@@ -149,6 +151,7 @@ void RunContext::verify_placement(const std::string &stage, const std::string &m
 }
 namespace {
 cymcp::ProcessOptions options(RunContext &c, const fs::path &exe, std::vector<std::string> args) {
+    background_policy();
     cymcp::ProcessOptions o;
     o.executable = exe;
     o.arguments = std::move(args);
@@ -162,7 +165,7 @@ cymcp::ProcessOptions options(RunContext &c, const fs::path &exe, std::vector<st
 }
 } // namespace
 Floats
-RunContext::execute(const std::string &name, const std::vector<Floats> &inputs,
+RunContext::execute(const std::string &name, std::vector<Floats> inputs,
                     const std::function<std::vector<std::string>(const Stage &, const std::vector<fs::path> &,
                                                                  const fs::path &)> &arguments,
                     std::size_t outputs) {
@@ -175,6 +178,8 @@ RunContext::execute(const std::string &name, const std::vector<Floats> &inputs,
         write_floats(paths.back(), inputs[i]);
     }
     auto output = folder / "output.f32";
+    // The worker reads private tensor files; release the potentially multi-GiB staging copy first.
+    std::vector<Floats>().swap(inputs);
     cymcp::Process process(options(*this, stage.probe, arguments(stage, paths, output)),
                            cymcp::StdoutFormat::Binary);
     process.close_input();
@@ -270,7 +275,14 @@ Floats Flow::predict(const Floats &features, const Floats &coords, float timeste
     return out;
 }
 std::vector<float> neighbor_indices(const std::vector<Coord> &coords) {
-    std::map<Coord, std::size_t> lookup;
+    auto hash = [](const Coord &coord) {
+        uint64_t h = 1469598103934665603ull;
+        for (int value : coord)
+            h = (h ^ uint32_t(value)) * 1099511628211ull;
+        return std::size_t(h ^ (h >> 32));
+    };
+    std::unordered_map<Coord, std::size_t, decltype(hash)> lookup(0, hash);
+    lookup.reserve(coords.size());
     for (std::size_t i = 0; i < coords.size(); i++)
         if (!lookup.emplace(coords[i], i).second)
             throw cymcp::Error("InvalidSparseGrid", "Duplicate coordinates");
@@ -335,8 +347,11 @@ std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &c, const Sparse &in
             std::copy_n(in.values.data() + i * in.width, in.width, packed.data() + i * (in.width + 27));
             std::copy_n(neighbors.data() + i * 27, 27, packed.data() + i * (in.width + 27) + in.width);
         }
+        Floats().swap(neighbors);
+        std::vector<Floats> inputs;
+        inputs.emplace_back(std::move(packed));
         return c.execute(
-            name, {std::move(packed)},
+            name, std::move(inputs),
             [&](const Stage &weights, const std::vector<fs::path> &files, const fs::path &out) {
                 return std::vector<std::string>{
                     "infer",

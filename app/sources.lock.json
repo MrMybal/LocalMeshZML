@@ -64,6 +64,15 @@
     "vendor/stb/stb_image_write.h": "a8e7f77f0ccfdc9bac09a71268b131931ff81aafca82c393aeb6aaba10d9e7ca",
     "vendor/xatlas/LICENSE": "2c16d5b1c2808277fe975b4f70f0fd9afc9b3bcf04e6c676665a82cb2d5579e3",
     "vendor/xatlas/xatlas.cpp": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4",
-    "vendor/xatlas/xatlas.h": "e7675335ad8ab1c1cc9060ad153cf6b8ba2ee914282044eb5f02c49590218fbd"
-  }
+    "vendor/xatlas/xatlas.h": "e7675335ad8ab1c1cc9060ad153cf6b8ba2ee914282044eb5f02c49590218fbd",
+    "vendor/fqmr/LICENSE.md": "0740ee1d8869b715e5d492ec4961a415a543f4a556d79b3a9ba6fda4d38c6fd0",
+    "vendor/fqmr/README.md": "93f4172522f36f9cbdcb4af960ba1204e229c5db04412d57d6b60ef18a9064dc",
+    "vendor/fqmr/REVISION": "dbb0ae04205b8d0045a2d67053ac65654d3f523c3f54801fec34b8c89d1d5c85",
+    "vendor/fqmr/Simplify.h": "97df082aa04ca80692c389d4d5a08f4d78e97591c08c652ec378569c09d6a0c6"
+  },
+  "dependencyPatches": {
+    "CyToolsCore-working-tree.patch": "0952e9405645646f1e05cd66e4b429275ed0c4fa1a9e675a4c1e98490d447fb6",
+    "zml_lib-working-tree.patch": "7e17474f3ac920886f8c332d56a22d322f70e418c32b3f85716f7dba9e258470"
+  },
+  "FastQuadricRevision": "65df07dc54766e3ee480482f1c881a62767831cc"
 }

@@ -37,10 +37,13 @@ Json wait(Runtime &r, const std::string &actor, const Json &initial) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    if (argc != 3)
+    if (argc < 3 || argc > 4)
         return 2;
     fs::path temporary = fs::temp_directory_path() / ("localmesh-native-test-" + identifier());
     try {
+        auto policy = background_policy();
+        require(policy.at("priority") == "Low" && policy.at("processors").get<int>() <= 2,
+                "Background CPU affinity and priority are enforced");
         fs::create_directories(temporary);
         Form form;
         Json form_values = {{"image", "photo é.png"}, {"tier", "high"},       {"seed", 42},
@@ -52,7 +55,23 @@ int main(int argc, char **argv) {
                 "Form roundtrip preserves explicit zero guidance and false flags");
         Form fresh;
         require(!fresh.parameters().contains("shape_guidance"), "Absent guidance retains recipe defaults");
+        auto unbounded_form = form_values;
+        unbounded_form["target_faces"] = 0;
+        form.restore(unbounded_form);
+        require(form.parameters() == unbounded_form, "Explicit zero disables triangle reduction");
         auto fixture = fs::absolute(path(argv[2]));
+        cymcp::ProcessOptions resource_probe;
+        resource_probe.executable = fixture;
+        resource_probe.arguments = {"--resource-policy"};
+        cymcp::Process resource_child(resource_probe);
+        resource_child.close_input();
+        cymcp::ProcessLine resource_line;
+        std::string resource_json;
+        while (resource_child.next(resource_line))
+            if (!resource_line.stderr_stream)
+                resource_json += resource_line.text;
+        require(resource_child.wait() == 0 && Json::parse(resource_json).at("processors").get<int>() <= 2,
+                "Owned child inherits the verified low-priority CPU and memory budget");
         RunContext no_network;
         fails([&] { install_models(no_network, temporary, {{"license_accepted", false}}, ""); },
               "LicenseAcceptanceRequired");
@@ -80,6 +99,61 @@ int main(int argc, char **argv) {
                 }
         auto mesh = extract_mesh(cube, 2);
         require(mesh.indices.size() == 36 && mesh.quads.size() == 6, "Dual grid connectivity");
+        bool outward = true;
+        for (auto &vertex : mesh.vertices)
+            outward &= dot(vertex.normal, vertex.position) > 0;
+        require(outward, "Closed dual-grid components have consistent outward normals");
+        Mesh sphere;
+        for (auto p :
+             {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, -1, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}})
+            sphere.vertices.push_back({p, p, {}});
+        sphere.indices = {0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5};
+        for (int level = 0; level < 4; level++) {
+            std::map<std::pair<uint32_t, uint32_t>, uint32_t> middle;
+            auto split = [&](uint32_t a, uint32_t b) {
+                auto key = std::minmax(a, b);
+                auto found = middle.find(key);
+                if (found != middle.end())
+                    return found->second;
+                auto p = normalized(sphere.vertices[a].position + sphere.vertices[b].position);
+                auto index = uint32_t(sphere.vertices.size());
+                sphere.vertices.push_back({p, p, {}});
+                middle.emplace(key, index);
+                return index;
+            };
+            std::vector<uint32_t> refined;
+            for (std::size_t i = 0; i < sphere.indices.size(); i += 3) {
+                auto a = sphere.indices[i], b = sphere.indices[i + 1], c = sphere.indices[i + 2];
+                auto ab = split(a, b), bc = split(b, c), ca = split(c, a);
+                refined.insert(refined.end(), {a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca});
+            }
+            sphere.indices = std::move(refined);
+        }
+        simplify_mesh(sphere, 256, {});
+        require(sphere.indices.size() / 3 <= 256 && sphere.indices.size() / 3 >= 240,
+                "Quadric simplification reaches the triangle target on a closed curved surface");
+        double sphere_volume = 0;
+        std::map<std::pair<uint32_t, uint32_t>, int> sphere_edges;
+        for (std::size_t i = 0; i < sphere.indices.size(); i += 3) {
+            auto a = sphere.indices[i], b = sphere.indices[i + 1], c = sphere.indices[i + 2];
+            if (a >= sphere.vertices.size() || b >= sphere.vertices.size() || c >= sphere.vertices.size())
+                throw std::runtime_error("Invalid simplified index");
+            sphere_volume += dot(sphere.vertices[a].position,
+                                 cross(sphere.vertices[b].position, sphere.vertices[c].position)) /
+                             6.;
+            for (auto edge : {std::minmax(a, b), std::minmax(b, c), std::minmax(c, a)})
+                sphere_edges[edge]++;
+        }
+        require(
+            sphere_volume > 3.7 && sphere_volume < 4.4 &&
+                std::all_of(sphere_edges.begin(), sphere_edges.end(), [](auto &e) { return e.second == 2; }),
+            "Simplification preserves a closed sphere and its orientation and volume");
+        auto volume_with_unused = cube;
+        volume_with_unused.coords.push_back({4, 4, 4});
+        volume_with_unused.values.insert(volume_with_unused.values.end(), {0, 0, 0, 1, 1, 1, 1});
+        auto compact = extract_mesh(volume_with_unused, 8);
+        require(compact.vertices.size() == 8 && compact.indices.size() == 36 && compact.quads.size() == 6,
+                "Interior cells without surface faces are removed before UV and OBJ export");
         auto obj = temporary / "cube.obj";
         write_obj(obj, mesh);
         require(fs::file_size(obj) > 0, "Quad OBJ written");
@@ -87,9 +161,19 @@ int main(int argc, char **argv) {
         materials.width = 6;
         for (auto &coord : cube.coords) {
             materials.coords.push_back(coord);
-            materials.values.insert(materials.values.end(), {.4f, -.4f, 0.f, 0.f, 0.f, 1.f});
+            materials.values.insert(materials.values.end(), {.4f, -.4f, 0.f, -1.f, .6f, 1.f});
         }
         bake_material(mesh, materials, 2, 64, {});
+        bool pbr_layout = false;
+        for (std::size_t pixel = 0; pixel < mesh.base_color.rgba.size(); pixel += 4)
+            if (mesh.base_color.rgba[pixel + 3]) {
+                pbr_layout = true;
+                if (std::abs(int(mesh.metallic_roughness.rgba[pixel + 1]) - 204) > 1 ||
+                    mesh.metallic_roughness.rgba[pixel + 2] != 0)
+                    throw std::runtime_error(
+                        "TRELLIS.2 roughness channel or zero-metalness mapping is wrong");
+            }
+        require(pbr_layout, "TRELLIS.2 channel 4 maps to glTF roughness independently of metallic channel 3");
         auto glb = temporary / "cube.glb";
         write_glb(glb, mesh);
         auto reopened = read_glb(glb);
@@ -160,6 +244,26 @@ int main(int argc, char **argv) {
         for (std::size_t i = 0; i < actual.size(); i++)
             require(std::abs(actual[i] - expected[i]) < 1e-6f,
                     "Euler, CFG and shifted timesteps match the independent affine solution");
+        auto variance_weights = temporary / "affine-variance.safetensors";
+        std::ofstream(variance_weights) << "fixture";
+        affine_context.config.stages.at("shape_512").weights = variance_weights;
+        std::mt19937 unconditional_rng(124), unconditional_reference_rng(124);
+        std::normal_distribution<float> unconditional_noise;
+        Floats unconditional_expected(32);
+        for (auto &v : unconditional_expected)
+            v = unconditional_noise(unconditional_reference_rng);
+        for (int step = 0; step < 3; step++)
+            for (auto &v : unconditional_expected)
+                v -= (time(step) - time(step + 1)) * (.1f * v + .001f * time(step));
+        {
+            Flow flow(affine_context, "shape_512", "shape", 1, 1, 32);
+            actual = sample_euler(flow, {{0, 0, 0}}, {Floats(1024, 1.2f)}, {}, 32, 3, 0, 2, {0, 1}, .8f,
+                                  unconditional_rng, affine_context, "unconditional", 0, 100);
+        }
+        bool unconditional_equal = true;
+        for (std::size_t i = 0; i < actual.size(); i++)
+            unconditional_equal &= std::abs(actual[i] - unconditional_expected[i]) < 1e-6f;
+        require(unconditional_equal, "Zero guidance bypasses positive prediction and CFG rescaling");
         config.validate("draft");
         auto round = Config::from_json(config.json(), temporary);
         require(round.stages.size() == 8, "Runtime config roundtrip");
@@ -170,6 +274,7 @@ int main(int argc, char **argv) {
         fs::create_directories(root / "app/schemas");
         for (auto name : {"request.schema.json", "job.schema.json"})
             fs::copy_file(path(argv[1]) / "app/schemas" / name, root / "app/schemas" / name);
+        config.retain_decoded_checkpoint = true;
         write_json(root / "data/settings/zml-runtime.json", config.json());
         RunContext preparation{config,
                                temporary / "prepare-work",
@@ -302,6 +407,28 @@ int main(int argc, char **argv) {
         auto generated = path(completed["outputs"]["mesh_file"]);
         require(fs::is_regular_file(generated), "Native protocol generation produces a GLB");
         require(read_glb(generated).indices.size() > 0, "Generated mesh reopens");
+        auto latent_checkpoint = path(completed["workspace"]) / "validation-latents/checkpoint.json";
+        auto decoded_checkpoint = path(completed["workspace"]) / "validation-decoded/checkpoint.json";
+        require(read_json(latent_checkpoint).at("shape").at("width") == 32 &&
+                    read_json(decoded_checkpoint).at("shape").at("width") == 7,
+                "Private restart checkpoints preserve sampled latents and decoded fields");
+        if (argc == 4) {
+            cymcp::ProcessOptions resume;
+            resume.executable = path(argv[3]);
+            resume.arguments = {utf8(latent_checkpoint), utf8(temporary / "resumed.glb"), "50000",
+                                utf8(root / "data/settings/zml-runtime.json")};
+            cymcp::Process process(resume);
+            process.close_input();
+            cymcp::ProcessLine line;
+            std::string errors;
+            while (process.next(line))
+                if (line.stderr_stream)
+                    errors += line.text + '\n';
+            if (process.wait())
+                throw std::runtime_error("Native checkpoint replay failed: " + errors);
+            require(!read_glb(temporary / "resumed.glb").indices.empty(),
+                    "Latent checkpoint replays VAE, geometry and material export natively");
+        }
         require(completed["outputs"]["latent_cells"] == 1,
                 "512 recipe pools occupancy to its 32-cubed latent grid");
         auto standard_generation = runtime.submit(actor, session, "generate",

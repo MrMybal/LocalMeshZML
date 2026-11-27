@@ -81,5 +81,10 @@
     "name": "ZML model adapters (zml_lib)",
     "license": "MIT",
     "url": "https://github.com/MrMybal/zml_lib"
+  },
+  {
+    "name": "Fast Quadric Mesh Simplification",
+    "license": "MIT",
+    "url": "https://github.com/sp4cerat/Fast-Quadric-Mesh-Simplification"
   }
 ]

@@ -14,7 +14,8 @@ Native image preprocessing, Euler/CFG sampling, sparse subdivision bookkeeping
               |
 ZML compiled native probes (Zig, zml_lib, Windows build with zml_win)
               |
-Native dual-grid extraction -> xatlas -> material bake -> textured GLB / quad OBJ
+Native dual-grid extraction -> QEM simplification -> xatlas -> material bake -> GLB
+                           \-> original dual-grid quad OBJ
 ```
 
 CyToolsCore's Python scheduler cannot be used in a Python-free process. The native
@@ -33,6 +34,20 @@ The CyMCPSDK native process adapter owns descendant processes (Windows Job Objec
 Unix process group). Cancellation and application close stop workers before task
 files are purged. UI sessions persist; AI/CLI sessions are temporary and require an
 explicit export before FinishTask. No model installation is treated as task data.
+
+Background execution is the default: at most two logical processors and low OS
+priority, inherited by workers. Windows also applies a 5% aggregate CPU hard cap
+and a 16 GiB committed-memory limit to the complete process tree, including nested
+SDK jobs. Inherited budget jobs are verified instead of nesting CPU quotas again.
+Linux uses CPU affinity and nice 15; an external cgroup can impose a tighter quota.
+The queue executes one job at a time. CPU priority does not throttle GPU kernels;
+development validation uses CPU while the workstation is in use.
+
+Before generation the host requires free-memory headroom. During a job, a native
+watcher cancels owned workers if available RAM remains below the reserve for two
+checks. The reserve is the smaller of 8 GiB and one quarter of physical memory.
+Large tensor staging buffers are released after writing their private input files,
+before the neural worker allocates its device buffers.
 
 Runtime settings are in `data/settings/zml-runtime.json`, edited through the UI.
 Original engine ZML configurations can be imported. The additional
@@ -56,6 +71,22 @@ converts FP16/BF16/FP8 without a tensor framework, preserves FP8 linear matrices
 widens flow normalization gains to FP32 and partitions the sparse VAEs by stage.
 Preparation receipts bind outputs to the original checkpoint hash. They are not
 claims of numerical equivalence with the original Python implementation.
+
+Triangle reduction runs before UV generation, matching the original finishing
+sequence. Its default target is 50,000; zero keeps all surface triangles. The quad
+OBJ preserves the original grid connectivity independently of GLB simplification.
+FQMR uses serialized working arrays with cooperative cancellation and releases
+them after each operation. Job resource estimates allow for large sparse tensors;
+the native queue does not reserve system RAM or GPU memory across applications.
+
+The optional runtime setting `retain_decoded_checkpoint` is off by default. During
+development it retains sampled latents before VAE and the two decoded sparse fields
+in the private job workspace. The unshipped `localmesh_finish_checkpoint` validation
+executable can resume VAE/geometry/baking from latents with an explicit runtime
+configuration, or repeat only finishing from decoded fields. Checkpoints bind the
+input photo hash and record prior placements and the originating OS. A replay on a
+different OS is not a claim that sampling ran on that OS. Normal session ownership
+and cleanup still apply.
 
 The distributed Windows runtime includes compiled ZML probes, PJRT plugins, IREE
 and the embedded ELF linker needed by IREE constant evaluation. Configured library

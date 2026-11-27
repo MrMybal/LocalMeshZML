@@ -1,6 +1,7 @@
 param([Parameter(Mandatory=$true)][string]$Image,[string]$Tier='draft',[int]$Seed=42)
 $ErrorActionPreference='Stop'
 $toolRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+New-Item -ItemType Directory -Path (Join-Path $toolRoot 'data\reports') -Force | Out-Null
 $executable=Join-Path $toolRoot 'LocalMeshZML-cli.exe'
 if (!(Test-Path -LiteralPath $executable)) { $executable=Join-Path $toolRoot 'runtime\build\bin\LocalMeshZML-cli.exe' }
 $start=[Diagnostics.ProcessStartInfo]::new()
@@ -29,7 +30,7 @@ try {
     # An explicitly retained local validation session keeps diagnostics after an inference failure.
     $session=Invoke-NativeRequest 'CreateSession' @{temporary=$false}
     $parameters=@{image=[IO.Path]::GetFullPath($Image);tier=$Tier;seed=$Seed;export_quads=$true}
-    $job=Invoke-NativeRequest 'SubmitJob' @{sessionId=$session.sessionId;operationId='generate';parameters=$parameters;executionTimeout=7200}
+    $job=Invoke-NativeRequest 'SubmitJob' @{sessionId=$session.sessionId;operationId='generate';parameters=$parameters;executionTimeout=86400}
     $lastStep=''
     while ($job.state -notin @('Completed','Failed','Cancelled')) {
         Start-Sleep -Milliseconds 300

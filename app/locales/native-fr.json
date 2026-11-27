@@ -108,5 +108,12 @@
   "Outdoor": "Extérieur",
   "See the application log for the complete diagnostic.": "Consultez le journal pour le diagnostic complet.",
   "Maximum latent cells": "Cellules latentes maximales",
-  "Maximum decoded cells": "Cellules décodées maximales"
+  "Maximum decoded cells": "Cellules décodées maximales",
+  "Target triangles (0: keep all)": "Triangles cibles (0 : tout garder)",
+  "Model files are ready. Choose a reference image.": "Les modèles sont prêts. Choisissez une image de référence.",
+  "Install the models from Models, then check ZML runtime.": "Installez les poids dans Modèles, puis vérifiez Runtime ZML.",
+  "Use a clear view of one isolated object. A simple background helps.": "Choisissez une vue nette d’un seul objet isolé, sur un fond simple.",
+  "Outputs: textured GLB, with optional quad OBJ.": "Résultats : GLB texturé et OBJ quadrangulaire facultatif.",
+  "This version generates from one image. Multi-view and max/extreme modes are unavailable.": "Cette version utilise une seule image. Les modes multi-vues et max/extreme sont indisponibles.",
+  "Background mode: two CPU processors, low priority and one job at a time.": "Mode arrière-plan : deux processeurs logiques, priorité basse et une seule tâche à la fois."
 }

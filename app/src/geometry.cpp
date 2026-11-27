@@ -12,10 +12,62 @@
 #include <xatlas.h>
 
 namespace lm {
+namespace {
+void orient_quads(Mesh &mesh) {
+    struct Owner {
+        uint32_t face;
+        bool forward;
+    };
+    std::unordered_map<uint64_t, Owner> edges;
+    edges.reserve(mesh.quads.size() * 2);
+    std::vector<std::vector<std::pair<uint32_t, bool>>> adjacent(mesh.quads.size());
+    for (uint32_t face = 0; face < mesh.quads.size(); face++)
+        for (int side = 0; side < 4; side++) {
+            auto a = mesh.quads[face][side], b = mesh.quads[face][(side + 1) % 4];
+            auto key = uint64_t(std::min(a, b)) << 32 | std::max(a, b);
+            auto [found, inserted] = edges.emplace(key, Owner{face, a < b});
+            if (!inserted) {
+                bool same = found->second.forward == (a < b);
+                adjacent[face].emplace_back(found->second.face, same);
+                adjacent[found->second.face].emplace_back(face, same);
+            }
+        }
+    std::vector<int8_t> flip(mesh.quads.size(), -1);
+    for (uint32_t start = 0; start < mesh.quads.size(); start++) {
+        if (flip[start] >= 0)
+            continue;
+        std::vector<uint32_t> component{start};
+        flip[start] = 0;
+        for (std::size_t next = 0; next < component.size(); next++) {
+            auto face = component[next];
+            for (auto [neighbor, same] : adjacent[face])
+                if (flip[neighbor] < 0) {
+                    flip[neighbor] = flip[face] ^ int8_t(same);
+                    component.push_back(neighbor);
+                }
+        }
+        double volume = 0;
+        for (auto face : component) {
+            auto &q = mesh.quads[face];
+            if (flip[face])
+                std::swap(q[1], q[3]);
+            const auto &a = mesh.vertices[q[0]].position;
+            const auto &b = mesh.vertices[q[1]].position;
+            const auto &c = mesh.vertices[q[2]].position;
+            const auto &d = mesh.vertices[q[3]].position;
+            volume += double(dot(a, cross(b, c))) + double(dot(a, cross(c, d)));
+        }
+        if (volume < 0)
+            for (auto face : component)
+                std::swap(mesh.quads[face][1], mesh.quads[face][3]);
+    }
+}
+} // namespace
 Mesh extract_mesh(const Sparse &s, int resolution) {
     if (s.width != 7 || s.coords.empty() || s.values.size() != s.coords.size() * 7)
         throw cymcp::Error("InvalidGrid", "Expected seven-channel decoded shape");
-    std::map<Coord, uint32_t> lookup;
+    std::unordered_map<Coord, uint32_t, CoordHash> lookup;
+    lookup.reserve(s.coords.size());
     Mesh mesh;
     mesh.vertices.resize(s.coords.size());
     Floats weights(s.coords.size());
@@ -56,14 +108,33 @@ Mesh extract_mesh(const Sparse &s, int resolution) {
                 if (!valid)
                     continue;
                 mesh.quads.push_back(q);
-                bool split = weights[q[0]] * weights[q[2]] > weights[q[1]] * weights[q[3]];
-                std::array<int, 6> order =
-                    split ? std::array<int, 6>{0, 1, 2, 0, 2, 3} : std::array<int, 6>{0, 1, 3, 3, 1, 2};
-                for (auto k : order)
-                    mesh.indices.push_back(q[k]);
             }
-    if (mesh.indices.empty())
+    if (mesh.quads.empty())
         throw cymcp::Error("EmptyMesh", "Decoded dual grid produced no complete faces");
+    orient_quads(mesh);
+    for (auto &q : mesh.quads) {
+        bool split = weights[q[0]] * weights[q[2]] > weights[q[1]] * weights[q[3]];
+        std::array<int, 6> order =
+            split ? std::array<int, 6>{0, 1, 2, 0, 2, 3} : std::array<int, 6>{0, 1, 3, 3, 1, 2};
+        for (auto k : order)
+            mesh.indices.push_back(q[k]);
+    }
+    // Interior sparse cells have no surface faces. Drop them before UV and OBJ export.
+    std::vector<uint32_t> remap(mesh.vertices.size(), UINT32_MAX);
+    std::vector<Vertex> surface;
+    surface.reserve(std::min(mesh.vertices.size(), mesh.indices.size()));
+    for (auto &index : mesh.indices) {
+        auto &mapped = remap[index];
+        if (mapped == UINT32_MAX) {
+            mapped = uint32_t(surface.size());
+            surface.push_back(mesh.vertices[index]);
+        }
+        index = mapped;
+    }
+    for (auto &quad : mesh.quads)
+        for (auto &index : quad)
+            index = remap[index];
+    mesh.vertices = std::move(surface);
     for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
         auto &a = mesh.vertices[mesh.indices[i]];
         auto &b = mesh.vertices[mesh.indices[i + 1]];
@@ -78,7 +149,8 @@ Mesh extract_mesh(const Sparse &s, int resolution) {
     return mesh;
 }
 namespace {
-std::array<float, 6> material_at(const Sparse &s, const std::map<Coord, std::size_t> &lookup, Vec3 p,
+std::array<float, 6> material_at(const Sparse &s,
+                                 const std::unordered_map<Coord, std::size_t, CoordHash> &lookup, Vec3 p,
                                  int resolution) {
     float pos[3] = {(p.x + .5f) * resolution, (p.y + .5f) * resolution, (p.z + .5f) * resolution};
     Coord base;
@@ -112,17 +184,35 @@ float edge(float ax, float ay, float bx, float by, float px, float py) {
 }
 } // namespace
 void bake_material(Mesh &mesh, const Sparse &materials, int resolution, int size,
-                   const cymcp::Cancellation &cancel) {
+                   const cymcp::Cancellation &cancel, const Progress &progress) {
     cancel.check();
     if (materials.width != 6)
         throw cymcp::Error("InvalidTexture", "Expected six material channels");
     std::unique_ptr<xatlas::Atlas, decltype(&xatlas::Destroy)> atlas(xatlas::Create(), xatlas::Destroy);
+    struct AtlasProgress {
+        const cymcp::Cancellation &cancel;
+        const Progress &progress;
+    } status{cancel, progress};
     xatlas::SetProgressCallback(
         atlas.get(),
-        [](xatlas::ProgressCategory, int, void *p) {
-            return !static_cast<const cymcp::Cancellation *>(p)->cancelled();
+        [](xatlas::ProgressCategory category, int percent, void *p) {
+            auto &s = *static_cast<AtlasProgress *>(p);
+            if (s.cancel.cancelled())
+                return false;
+            if (s.progress) {
+                bool packing = category == xatlas::ProgressCategory::PackCharts;
+                bool output = category == xatlas::ProgressCategory::BuildOutputMeshes;
+                bool adding = category == xatlas::ProgressCategory::AddMesh;
+                s.progress(adding   ? 88.f
+                           : output ? 94.f
+                                    : (packing ? 91.f : 88.f) + percent * .03f,
+                           packing  ? "Packing UV atlas"
+                           : output ? "Building UV surface"
+                                    : "Unwrapping UV charts");
+            }
+            return true;
         },
-        const_cast<cymcp::Cancellation *>(&cancel));
+        &status);
     xatlas::MeshDecl decl;
     decl.vertexPositionData = &mesh.vertices[0].position;
     decl.vertexNormalData = &mesh.vertices[0].normal;
@@ -154,10 +244,15 @@ void bake_material(Mesh &mesh, const Sparse &materials, int resolution, int size
     mesh.base_color = {size, size, std::vector<unsigned char>(std::size_t(size) * size * 4)};
     mesh.metallic_roughness = mesh.base_color;
     std::vector<unsigned char> covered(std::size_t(size) * size);
-    std::map<Coord, std::size_t> lookup;
+    if (progress)
+        progress(94, "Baking PBR materials");
+    std::unordered_map<Coord, std::size_t, CoordHash> lookup;
+    lookup.reserve(materials.coords.size());
     for (std::size_t i = 0; i < materials.coords.size(); i++)
         lookup.emplace(materials.coords[i], i);
     for (std::size_t t = 0; t < mesh.indices.size(); t += 3) {
+        if (t % 3000 == 0 && progress)
+            progress(94.f + 4.f * float(t) / mesh.indices.size(), "Baking PBR materials");
         if (t % 3000 == 0)
             cancel.check();
         const auto &a = mesh.vertices[mesh.indices[t]];
@@ -188,7 +283,8 @@ void bake_material(Mesh &mesh, const Sparse &materials, int resolution, int size
                 mesh.base_color.rgba[pixel * 4 + 3] = 255;
                 auto *mr = mesh.metallic_roughness.rgba.data() + pixel * 4;
                 mr[0] = 255;
-                mr[1] = static_cast<unsigned char>(std::clamp(value[3] * 255, 0.f, 255.f));
+                // TRELLIS.2 layout: RGB, metallic, roughness, alpha.
+                mr[1] = static_cast<unsigned char>(std::clamp(value[4] * 255, 0.f, 255.f));
                 mr[2] = 0;
                 mr[3] = 255;
             }

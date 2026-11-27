@@ -2,10 +2,39 @@
 #include <algorithm>
 #include <iostream>
 #include <localmesh/native.hpp>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace lm {
 int app_main(int argc, char **argv) {
     try {
+        auto budget = background_policy();
+        if (argc == 2 && std::string(argv[1]) == "--background-status") {
+            std::cout << budget.dump(2) << '\n';
+            return 0;
+        }
+        if (argc >= 3 && std::string(argv[1]) == "--background-run") {
+#ifdef _WIN32
+            _setmode(_fileno(stdout), _O_BINARY);
+#endif
+            cymcp::ProcessOptions options;
+            options.executable = cymcp::find_executable(argv[2]);
+            options.cwd = fs::current_path();
+            for (int i = 3; i < argc; i++)
+                options.arguments.push_back(argv[i]);
+            cymcp::Process child(options, cymcp::StdoutFormat::Binary);
+            child.close_input();
+            cymcp::ProcessLine line;
+            while (child.next(line)) {
+                if (line.stderr_stream)
+                    std::cerr << line.text << '\n' << std::flush;
+                else
+                    std::cout.write(line.text.data(), line.text.size()) << std::flush;
+            }
+            return child.wait();
+        }
         auto executable = path(argv[0]);
         if (!fs::exists(executable))
             executable = cymcp::find_executable(argv[0]);

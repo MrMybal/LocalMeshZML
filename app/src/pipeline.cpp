@@ -45,19 +45,20 @@ Floats sample_euler(Flow &flow, const std::vector<Coord> &coords, const std::vec
     for (int step = 0; step < steps; step++) {
         c.check();
         float t = time(step), previous = time(step + 1);
-        Floats positive(values.size());
-        for (auto &cond : conditioning) {
-            auto predicted = predict(cond, t);
-            for (std::size_t i = 0; i < values.size(); i++)
-                positive[i] += predicted[i] / conditioning.size();
-        }
         float g = t >= interval[0] && t <= interval[1] ? guidance : 1;
+        Floats positive(values.size());
+        if (g != 0)
+            for (auto &cond : conditioning) {
+                auto predicted = predict(cond, t);
+                for (std::size_t i = 0; i < values.size(); i++)
+                    positive[i] += predicted[i] / conditioning.size();
+            }
         Floats velocity = positive;
         if (g != 1) {
             auto neg = predict(negative, t);
             for (std::size_t i = 0; i < values.size(); i++)
                 velocity[i] = g * positive[i] + (1 - g) * neg[i];
-            if (guidance_rescale > 0) {
+            if (guidance_rescale > 0 && g != 0) {
                 constexpr float sigma = 1e-5f;
                 float denom = sigma + (1 - sigma) * t;
                 double pmean = 0, gmean = 0;
@@ -262,15 +263,22 @@ Json generate(RunContext &c, const Json &p) {
     auto began = std::chrono::steady_clock::now();
     std::string tier = p.value("tier", "draft");
     c.config.validate(tier);
+    background_policy();
+    if (available_memory() < reserved_memory() + uint64_t(6) * 1024 * 1024 * 1024)
+        throw cymcp::Error("ResourcePressure",
+                           "Not enough free memory to generate while keeping other applications responsive");
     if (p.contains("views") && !p["views"].empty())
         throw cymcp::Error("UnsupportedRecipe",
                            "Camera-aware four-view fusion is not yet ported to the native host");
     int size = tier == "draft" ? 512 : 1024, steps = tier == "draft" ? 8 : tier == "standard" ? 12 : 16;
     int texture_size = p.value("texture_size", tier == "draft" ? 2048 : 4096);
+    int target_faces = p.value("target_faces", 50000);
+    if (target_faces < 0 || (target_faces > 0 && target_faces < 4) || target_faces > 2000000)
+        throw cymcp::Error("InvalidParameters", "Triangle target must be zero or between 4 and 2000000");
     if (texture_size < 64 || texture_size > 8192)
         throw cymcp::Error("InvalidParameters", "Texture atlas must be between 64 and 8192 pixels");
-    uint32_t seed =
-        p.value("seed", int64_t(-1)) < 0 ? std::random_device{}() : uint32_t(p.at("seed").get<int64_t>());
+    uint32_t seed = p.value("seed", int64_t(-1)) < 0 ? std::random_device{}() & 0x7fffffffu
+                                                     : uint32_t(p.at("seed").get<int64_t>());
     std::mt19937 random(seed);
     auto descriptor = read_json(c.config.descriptor);
     auto args = descriptor.contains("args") ? descriptor["args"] : descriptor;
@@ -326,15 +334,66 @@ Json generate(RunContext &c, const Json &p) {
                           p.value("texture_guidance", tier == "draft" ? 1.f : 5.f), 47, 20);
     denormalize(shape, args.at("shape_slat_normalization"));
     denormalize(texture, args.at("tex_slat_normalization"));
+    // Optional private restart points avoid repeating long background sampling runs.
+    auto checkpoint_fields = [&](const Sparse &a, const Sparse &b, const std::string &folder,
+                                 const std::string &format) {
+        if (!c.config.retain_decoded_checkpoint)
+            return;
+        Json checkpoint = {{"format", format},
+                           {"resolution", size},
+                           {"texture_size", texture_size},
+                           {"target_faces", target_faces},
+                           {"seed", seed},
+                           {"tier", tier},
+                           {"placements", c.placements},
+                           {"input_sha256", cymcp::sha256_file(path(p.at("image")))},
+                           {"seconds_before_checkpoint",
+                            std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count()}};
+#ifdef _WIN32
+        checkpoint["origin_os"] = "windows";
+#else
+        checkpoint["origin_os"] = "linux";
+#endif
+        for (auto item : {std::pair{"shape", &a}, std::pair{"texture", &b}}) {
+            Floats coordinates;
+            coordinates.reserve(item.second->coords.size() * 3);
+            for (auto &coord : item.second->coords)
+                for (auto axis : coord)
+                    coordinates.push_back(float(axis));
+            auto stem = folder + "/" + item.first;
+            write_floats(c.file(stem + "-coords.f32"), coordinates);
+            write_floats(c.file(stem + "-values.f32"), item.second->values);
+            checkpoint[item.first] = {{"rows", item.second->coords.size()}, {"width", item.second->width}};
+        }
+        write_json(c.file(folder + "/checkpoint.json"), checkpoint);
+        if (c.log)
+            c.log("Private validation checkpoint: " + folder);
+    };
+    if (c.config.retain_decoded_checkpoint) {
+        Sparse a{coords, std::move(shape), 32}, b{coords, std::move(texture), 32};
+        checkpoint_fields(a, b, "validation-latents", "localmesh-latent-validation-v1");
+        shape = std::move(a.values);
+        texture = std::move(b.values);
+    }
     auto [decoded_shape, guides] = decode_vae(c, {coords, std::move(shape), 32}, "shape_decode");
     auto [decoded_texture, unused] =
         decode_vae(c, {coords, std::move(texture), 32}, "texture_decode", &guides);
     c.check();
+    checkpoint_fields(decoded_shape, decoded_texture, "validation-decoded",
+                      "localmesh-decoded-validation-v1");
     c.progress(85, "Extracting flexible dual grid");
     auto mesh = extract_mesh(decoded_shape, size);
-    auto quad_geometry = mesh;
+    Mesh quad_geometry;
+    if (p.value("export_quads", false))
+        quad_geometry = mesh;
+    auto source_faces = mesh.indices.size() / 3;
+    c.progress(86, "Reducing surface triangles");
+    simplify_mesh(mesh, target_faces, c.cancel);
+    if (c.log)
+        c.log("Native surface: " + std::to_string(source_faces) + " -> " +
+              std::to_string(mesh.indices.size() / 3) + " triangles");
     c.progress(88, "UV atlas and PBR material baking");
-    bake_material(mesh, decoded_texture, size, texture_size, c.cancel);
+    bake_material(mesh, decoded_texture, size, texture_size, c.cancel, c.progress);
     float real_size = p.value("real_size_mm", 0.f);
     if (real_size > 0) {
         Vec3 lo = mesh.vertices[0].position, hi = lo;
@@ -356,6 +415,7 @@ Json generate(RunContext &c, const Json &p) {
         {"mesh_file", utf8(file)},
         {"mimeType", "model/gltf-binary"},
         {"faces", mesh.indices.size() / 3},
+        {"source_faces", source_faces},
         {"vertices", mesh.vertices.size()},
         {"seed", seed},
         {"tier", tier},

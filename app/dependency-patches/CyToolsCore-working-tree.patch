@@ -1,0 +1,92 @@
+diff --git a/Native/CMakeLists.txt b/Native/CMakeLists.txt
+index 7fa3cd7..10c1510 100644
+--- a/Native/CMakeLists.txt
++++ b/Native/CMakeLists.txt
+@@ -1,9 +1,9 @@
+ cmake_minimum_required(VERSION 3.24)
+-project(CyToolsCommunication VERSION 0.14.1 LANGUAGES CXX)
++project(CyToolsCommunication VERSION 0.14.2 LANGUAGES CXX)
+ include(GNUInstallDirs)
+ include(CMakePackageConfigHelpers)
+ set(CYTOOLS_CYMCP_REVISION "unknown" CACHE STRING "CyMCPSDK source revision")
+-set(CYMCPSDK_SOURCE_DIR "" CACHE PATH "CyMCPSDK 0.7.1 source checkout")
++set(CYMCPSDK_SOURCE_DIR "" CACHE PATH "CyMCPSDK 0.7.5 source checkout")
+ if(CYMCPSDK_SOURCE_DIR)
+   set(CYMCP_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+   set(CYMCP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+@@ -13,7 +13,7 @@ if(CYMCPSDK_SOURCE_DIR)
+   set(CYMCP_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+   add_subdirectory("${CYMCPSDK_SOURCE_DIR}" cymcp)
+ else()
+-  find_package(CyMCPSDK 0.7.1 CONFIG REQUIRED COMPONENTS Core Platform Http MCP)
++  find_package(CyMCPSDK 0.7.5 CONFIG REQUIRED COMPONENTS Core Platform Http MCP)
+ endif()
+ set(CYMODELHUB_BUILD_SERVICE OFF CACHE BOOL "" FORCE)
+ set(CYMODELHUB_BUILD_APP OFF CACHE BOOL "" FORCE)
+diff --git a/Native/cmake/CyToolsCommunicationConfig.cmake.in b/Native/cmake/CyToolsCommunicationConfig.cmake.in
+index d52350f..bc646f4 100644
+--- a/Native/cmake/CyToolsCommunicationConfig.cmake.in
++++ b/Native/cmake/CyToolsCommunicationConfig.cmake.in
+@@ -1,4 +1,4 @@
+ @PACKAGE_INIT@
+ include(CMakeFindDependencyMacro)
+-find_dependency(CyMCPSDK 0.7.1 CONFIG REQUIRED)
++find_dependency(CyMCPSDK 0.7.5 CONFIG REQUIRED COMPONENTS Core Platform Http MCP)
+ include("${CMAKE_CURRENT_LIST_DIR}/CyToolsTargets.cmake")
+diff --git a/Native/dependency.json b/Native/dependency.json
+index 0348e63..34b2459 100644
+--- a/Native/dependency.json
++++ b/Native/dependency.json
+@@ -1,6 +1,6 @@
+ {
+   "repository": "https://github.com/MrMybal/CyMCPSDK",
+-  "revision": "34d4bcae126bc83d1a2925b5047dac36e3d09d92",
+-  "version": "0.7.1",
+-  "requiredFeature": "LocalAccessProfile"
++  "revision": "35d2d4fd85982d3d0ba278594e85fa37f325b4f2",
++  "version": "0.7.5",
++  "requiredFeature": "LocalMcpEndpoint"
+ }
+diff --git a/Native/src/communication.cpp b/Native/src/communication.cpp
+index 01bd3fa..8bb05e3 100644
+--- a/Native/src/communication.cpp
++++ b/Native/src/communication.cpp
+@@ -54,6 +54,11 @@ std::string profile_name(LocalAccessProfile profile) {
+     }
+     throw Error("ConfigurationError","Unknown local access profile");
+ }
++std::string mcp_name(const Json& descriptor) {
++    const auto name=descriptor.at("name").get<std::string>();
++    // Portable manifests do not impose the SDK's 256-byte discovery bound.
++    return !name.empty() && name.size()<=256 ? name : descriptor.at("id").get<std::string>();
++}
+ std::atomic_bool interrupted{false};
+ void on_interrupt(int) { interrupted.store(true); }
+ }
+@@ -245,7 +250,7 @@ struct Communication::Impl {
+         }
+         McpServerOptions options;
+         options.result_text=[](const Json& value){return value.at("result").dump();};
+-        mcp=std::make_unique<McpServer>(*registry,descriptor.at("name").get<std::string>(),options);
++        mcp=std::make_unique<McpServer>(*registry,mcp_name(descriptor),options);
+     }
+ };
+ Communication::Communication(HostCallback cb):impl_(std::make_unique<Impl>(std::move(cb))){}
+@@ -302,10 +307,15 @@ int Communication::start_http(int port, const std::string& profile) {
+         }
+         return sdk(request,context.principal);
+     };
++    LocalMcpEndpoint advertisement;
++    advertisement.name=mcp_name(impl_->call("DescribeTool"));
++    advertisement.version=cymcp::version;
++    // MCP and /v1 already share the profile's authentication. Inherit it so
++    // the public advertisement tracks the same policy as the actual endpoint.
+     if(access.require_token)
+-        impl_->http=std::make_unique<LocalHttpServer>(auth,endpoint,8,1024*1024);
++        impl_->http=std::make_unique<LocalHttpServer>(auth,endpoint,8,1024*1024,advertisement);
+     else
+-        impl_->http=std::make_unique<LocalHttpServer>(LocalHttpServer::UnauthenticatedLoopback{},endpoint,8,1024*1024);
++        impl_->http=std::make_unique<LocalHttpServer>(LocalHttpServer::UnauthenticatedLoopback{},endpoint,8,1024*1024,advertisement);
+     return impl_->http->start(port);
+ }
+ void Communication::stop_http(){
