@@ -46,6 +46,24 @@
       "relativeDirectory": "app/vendor/meshoptimizer",
       "archiveSha256": "0a26e578edbe4c392fdc7c41033d50cde2abbf8f598888b1abef6a6333418f49",
       "localChanges": "Thread-local cooperative cancellation checks, documented in README.localmesh.md"
+    },
+    "zml_host": {
+      "repository": "https://github.com/MrMybal/zml_lib.git",
+      "revision": "0ddf6d723fb6b5a610c88095954d4250484029b7",
+      "relativeDirectory": "../zml_lib",
+      "scope": "Static native host library; the zml_lib entry retains the neural-worker source pin",
+      "workingTreeModified": true,
+      "nativeHostWorkingTreeModified": false,
+      "workingTreeFiles": {
+        "CMakeLists.txt": "a3213d79b5fb3ec94ffffba6f82aa6709c3f4c92b54b7d063814a1d57ade55c4",
+        "native/CMakeLists.txt": "c656808cdf02022c8797e2670e84798f944820d08699fdb0f38ed1c3eebb77ed",
+        "include/zml_host.h": "a8e98f2803bc76aabbac81d35754ab23fa205e28c0a702abe4f6818b9a2b8586",
+        "native/src/common.cpp": "f9045ff108a7860ebbdca471bb1e62cb4b399623fe9854fce4f44baced5f299e",
+        "native/src/internal.hpp": "cfc5fe630accae4eb24782fd913452ef3bb99e3ac177f11bf1081e8b7bc9bd2e",
+        "native/src/checkpoint.cpp": "7fde9c117f096d4934befd313f2e6ac4a4d4002c96ca9262a82aadb7e03eb618",
+        "native/src/sampling.cpp": "ac2d5ee0055aea907b9a5848f81ebc94fc13093672b0f934864dfcdf652d2ba9",
+        "native/src/sparse.cpp": "8fb9694f70581e80a47cc6627b186c3677e3184b22c597fa0d2507037e1c583f"
+      }
     }
   },
   "translatedWorkingTreeFiles": {

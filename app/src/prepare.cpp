@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Native, streaming SafeTensors preparation; recipes follow zml_lib converters.
+#include "zml_host_bridge.hpp"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -16,116 +16,50 @@ struct Tensor {
     std::vector<uint64_t> shape;
     uint64_t offset = 0, bytes = 0;
 };
-std::size_t element_size(const std::string &t) {
-    if (t == "F32")
-        return 4;
-    if (t == "F16" || t == "BF16")
-        return 2;
-    if (t == "F8_E4M3")
-        return 1;
-    if (t == "I64" || t == "C64")
-        return 8;
-    throw cymcp::Error("UnsupportedWeights", "Unsupported SafeTensors dtype: " + t);
-}
-uint64_t elements(const std::vector<uint64_t> &shape) {
-    uint64_t n = 1;
-    for (auto d : shape) {
-        if (!d || n > uint64_t(SIZE_MAX) / d)
-            throw cymcp::Error("InvalidWeights", "Invalid tensor dimensions");
-        n *= d;
-    }
-    return n;
-}
 class Checkpoint {
     std::ifstream stream_;
-    uint64_t start_ = 0;
 
   public:
+    fs::path file;
     std::map<std::string, Tensor> tensors;
-    explicit Checkpoint(const fs::path &file) : stream_(file, std::ios::binary) {
-        uint64_t length = 0;
-        stream_.read(reinterpret_cast<char *>(&length), 8);
-        auto size = fs::file_size(file);
-        if (!stream_ || length > 64 * 1024 * 1024 || size < 8 || length > size - 8)
-            throw cymcp::Error("InvalidWeights", "Invalid SafeTensors header length");
-        std::string header(std::size_t(length), '\0');
-        stream_.read(header.data(), std::streamsize(length));
-        auto json = Json::parse(header);
-        start_ = 8 + length;
-        std::vector<std::pair<uint64_t, uint64_t>> ranges;
-        for (auto &[name, spec] : json.items()) {
-            if (name == "__metadata__")
-                continue;
-            Tensor t;
-            t.dtype = spec.at("dtype");
-            t.shape = spec.at("shape").get<std::vector<uint64_t>>();
-            auto offsets = spec.at("data_offsets").get<std::array<uint64_t, 2>>();
-            auto width = element_size(t.dtype);
-            auto n = elements(t.shape);
-            if (n > UINT64_MAX / width || offsets[1] < offsets[0] || offsets[1] - offsets[0] != n * width ||
-                offsets[1] > size - start_)
-                throw cymcp::Error("InvalidWeights", "Invalid tensor offsets for " + name);
-            t.offset = offsets[0];
-            t.bytes = offsets[1] - offsets[0];
-            tensors[name] = t;
-            ranges.push_back({offsets[0], offsets[1]});
-        }
-        std::sort(ranges.begin(), ranges.end());
-        uint64_t next = 0;
-        for (auto range : ranges) {
-            if (range.first != next)
-                throw cymcp::Error("InvalidWeights", "Overlapping or gapped SafeTensors data");
-            next = range.second;
-        }
-        if (next != size - start_)
-            throw cymcp::Error("InvalidWeights", "Unreferenced SafeTensors bytes");
-    }
-    std::vector<unsigned char> read(const std::string &name) {
-        auto &t = tensors.at(name);
-        if (t.bytes > 512 * 1024 * 1024)
-            throw cymcp::Error("ResourceLimit", "A checkpoint tensor exceeds the 512 MiB conversion budget");
-        std::vector<unsigned char> data(std::size_t(t.bytes));
-        stream_.clear();
-        stream_.seekg(std::streamoff(start_ + t.offset));
-        stream_.read(reinterpret_cast<char *>(data.data()), std::streamsize(data.size()));
+    Checkpoint(const fs::path &source, RunContext &context)
+        : stream_(source, std::ios::binary), file(source) {
         if (!stream_)
-            throw cymcp::Error("ReadFailed", "Truncated checkpoint tensor");
-        return data;
+            throw cymcp::Error("ReadFailed", "Cannot open source checkpoint");
+        HostCall call(&context);
+        struct Visit {
+            HostCall &call;
+            std::map<std::string, Tensor> &tensors;
+            static int run(void *user, const zml_host_tensor_info *info) noexcept {
+                auto &self = *static_cast<Visit *>(user);
+                return self.call.invoke([&] {
+                    Tensor tensor{info->dtype, {}, info->absolute_offset, info->bytes};
+                    if (info->rank)
+                        tensor.shape.assign(info->shape, info->shape + info->rank);
+                    self.tensors.emplace(info->name, std::move(tensor));
+                });
+            }
+        } visitor{call, tensors};
+        auto filename = utf8(file);
+        call.finish(
+            zml_host_inspect_checkpoint(filename.c_str(), nullptr, Visit::run, &visitor, &call.control));
+    }
+    // Only the model-specific complex rotary cache is read here. Generic header
+    // validation and all floating-point conversion belong to zml_host.
+    std::vector<unsigned char> read(const std::string &name) {
+        const auto &tensor = tensors.at(name);
+        if (tensor.bytes > 512 * 1024 * 1024)
+            throw cymcp::Error("ResourceLimit", "Cached rotary table exceeds its read budget");
+        std::vector<unsigned char> bytes(size_t(tensor.bytes));
+        stream_.clear();
+        stream_.seekg(std::streamoff(tensor.offset));
+        stream_.read(reinterpret_cast<char *>(bytes.data()), std::streamsize(bytes.size()));
+        if (!stream_)
+            throw cymcp::Error("ReadFailed", "Truncated cached rotary table");
+        return bytes;
     }
 };
-float scalar(const unsigned char *bytes, const std::string &dtype) {
-    if (dtype == "F32") {
-        float v;
-        std::memcpy(&v, bytes, 4);
-        return v;
-    }
-    if (dtype == "BF16") {
-        uint16_t bits;
-        std::memcpy(&bits, bytes, 2);
-        return std::bit_cast<float>(uint32_t(bits) << 16);
-    }
-    if (dtype == "F16") {
-        uint16_t b;
-        std::memcpy(&b, bytes, 2);
-        float sign = b & 0x8000 ? -1.f : 1.f;
-        int exponent = (b >> 10) & 31, mantissa = b & 1023;
-        if (exponent == 31)
-            return mantissa ? std::numeric_limits<float>::quiet_NaN()
-                            : sign * std::numeric_limits<float>::infinity();
-        return exponent ? sign * std::ldexp(1.f + mantissa / 1024.f, exponent - 15)
-                        : sign * std::ldexp(float(mantissa), -24);
-    }
-    if (dtype == "F8_E4M3") {
-        unsigned b = *bytes;
-        float sign = b & 128 ? -1.f : 1.f;
-        int exponent = (b >> 3) & 15, mantissa = b & 7;
-        if (exponent == 15 && mantissa == 7)
-            return std::numeric_limits<float>::quiet_NaN();
-        return exponent ? sign * std::ldexp(1.f + mantissa / 8.f, exponent - 7)
-                        : sign * std::ldexp(float(mantissa), -9);
-    }
-    throw cymcp::Error("UnsupportedWeights", "Expected floating-point weights");
-}
+
 std::map<std::string, std::vector<uint64_t>> schema(RunContext &context, const fs::path &probe,
                                                     const std::vector<std::string> &args) {
     cymcp::ProcessOptions options;
@@ -166,70 +100,52 @@ struct Conversion {
 };
 void write_tensors(const fs::path &file, Checkpoint &source, const std::map<std::string, Conversion> &rules,
                    const Json &metadata, RunContext &context) {
-    Json header = {{"__metadata__", metadata}};
-    uint64_t offset = 0;
-    for (auto &[key, r] : rules) {
-        uint64_t size = elements(r.shape) * element_size(r.dtype);
-        header[key] = {
-            {"dtype", r.dtype}, {"shape", r.shape}, {"data_offsets", Json::array({offset, offset + size})}};
-        offset += size;
-    }
-    auto text = header.dump();
-    while (text.size() % 8)
-        text += ' ';
-    uint64_t length = text.size();
-    std::ofstream out(file, std::ios::binary);
-    out.write(reinterpret_cast<char *>(&length), 8);
-    out.write(text.data(), std::streamsize(text.size()));
-    std::size_t completed = 0;
-    for (auto &[key, r] : rules) {
-        context.check();
-        std::vector<unsigned char> bytes;
-        if (r.relative_bias) {
-            auto table = source.read(r.source + ".relative_position_bias_table"),
-                 indices = source.read(r.source + ".relative_position_index");
-            auto &tab = source.tensors.at(r.source + ".relative_position_bias_table");
-            auto &ind = source.tensors.at(r.source + ".relative_position_index");
-            if (tab.dtype != "F16" || tab.shape != std::vector<uint64_t>{529, r.shape[0]} ||
+    Json recipe = {
+        {"version", 1}, {"tensors", Json::object()}, {"ignore", Json::array()}, {"metadata", metadata}};
+    std::set<std::string> mapped;
+    for (const auto &[key, rule] : rules) {
+        Json entry = {{"source", rule.source}, {"shape", rule.shape}, {"dtype", rule.dtype}};
+        if (rule.relative_bias) {
+            const auto table = rule.source + ".relative_position_bias_table";
+            const auto index = rule.source + ".relative_position_index";
+            const auto &tab = source.tensors.at(table), &ind = source.tensors.at(index);
+            if (rule.shape.size() != 3 || rule.shape[1] != 144 || rule.shape[2] != 144 ||
+                tab.dtype != "F16" || tab.shape != std::vector<uint64_t>{529, rule.shape[0]} ||
                 ind.dtype != "I64" || ind.shape != std::vector<uint64_t>{144, 144})
                 throw cymcp::Error("InvalidWeights", "Invalid relative-position weights: " + key);
-            bytes.resize(std::size_t(elements(r.shape) * 2));
-            for (std::size_t i = 0; i < 144 * 144; i++) {
-                int64_t index;
-                std::memcpy(&index, indices.data() + i * 8, 8);
-                if (index < 0 || index >= 529)
-                    throw cymcp::Error("InvalidWeights", "Relative position index is out of bounds");
-                for (std::size_t head = 0; head < r.shape[0]; head++)
-                    std::memcpy(bytes.data() + (head * 144 * 144 + i) * 2,
-                                table.data() + (std::size_t(index) * r.shape[0] + head) * 2, 2);
-            }
+            entry["transform"] = "relative_bias";
+            mapped.insert(table);
+            mapped.insert(index);
         } else {
-            auto &tensor = source.tensors.at(r.source);
-            bytes = source.read(r.source);
-            if (elements(tensor.shape) != elements(r.shape))
-                throw cymcp::Error("InvalidWeights", "Tensor shape mismatch: " + key);
-            auto element = element_size(tensor.dtype);
-            if (r.dtype == tensor.dtype) {
-                for (std::size_t i = 0; i < bytes.size(); i += element)
-                    if (!std::isfinite(scalar(bytes.data() + i, tensor.dtype)))
-                        throw cymcp::Error("InvalidWeights", "Nonfinite checkpoint tensor: " + key);
-            } else {
-                Floats output(std::size_t(elements(r.shape)));
-                for (std::size_t i = 0; i < output.size(); i++) {
-                    output[i] = scalar(bytes.data() + i * element, tensor.dtype);
-                    if (!std::isfinite(output[i]))
-                        throw cymcp::Error("InvalidWeights", "Nonfinite checkpoint tensor: " + key);
-                }
-                bytes.resize(output.size() * 4);
-                std::memcpy(bytes.data(), output.data(), bytes.size());
-            }
+            const auto &tensor = source.tensors.at(rule.source);
+            if (tensor.shape.size() == 5 && rule.shape.size() == 2)
+                entry["transform"] = "sparse_kernel";
+            mapped.insert(rule.source);
         }
-        out.write(reinterpret_cast<const char *>(bytes.data()), std::streamsize(bytes.size()));
-        if (!out)
-            throw cymcp::Error("WriteFailed", utf8(file));
-        context.progress(10 + 80.f * float(++completed) / rules.size(), "Preparing " + key);
+        recipe["tensors"][key] = std::move(entry);
     }
+    // Other VAE phases are explicitly excluded from this phase's file. The
+    // caller still validates the union against the complete model schema.
+    for (const auto &[name, unused] : source.tensors) {
+        (void)unused;
+        if (!mapped.contains(name))
+            recipe["ignore"].push_back(name);
+    }
+    HostCall call(&context);
+    call.on_progress = [&](uint64_t done, uint64_t total) {
+        if (context.progress)
+            context.progress(10 + (total ? 80.f * float(done) / float(total) : 80.f),
+                             "Preparing ZML weights");
+    };
+    zml_host_prepare_options options{1024 * 1024, 64 * 1024 * 1024, 0};
+    zml_host_receipt receipt{};
+    auto input = utf8(source.file), output = utf8(file), specification = recipe.dump();
+    call.finish(zml_host_prepare_checkpoint(input.c_str(), output.c_str(), specification.c_str(), &options,
+                                            &receipt, &call.control));
+    if (metadata.at("source_sha256").get<std::string>() != receipt.source_sha256)
+        throw cymcp::Error("InvalidWeights", "Source checkpoint changed during preparation");
 }
+
 void flow_config(const Json &data, const std::string &profile) {
     std::string expected = profile == "structure" ? "SparseStructureFlowModel" : "SLatFlowModel";
     auto name = data.at("name").get<std::string>();
@@ -259,7 +175,9 @@ void flow_config(const Json &data, const std::string &profile) {
 Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs::path &checkpoint,
                         const fs::path &config_file, const fs::path &destination) {
     context.check();
-    if (fs::exists(destination))
+    auto final_receipt = destination;
+    final_receipt += ".receipt.json";
+    if (fs::exists(destination) || fs::exists(final_receipt))
         throw cymcp::Error("DestinationExists",
                            "Prepared weights already exist; select another model installation");
     auto found = context.config.stages.find(stage);
@@ -267,10 +185,11 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
         throw cymcp::Error("MissingZmlProbe", "Configure the native probe for " + stage + " first");
     fs::create_directories(destination.parent_path());
     auto staging = destination.parent_path() / (".prepare-" + identifier());
+    auto staged_receipt = staging;
+    staged_receipt += ".receipt.json";
     bool vae = stage == "shape_decode" || stage == "texture_decode";
     if (vae)
         fs::create_directory(staging);
-    Checkpoint input(checkpoint);
     std::set<std::string> used;
     Json model_config;
     bool flow = stage == "structure_flow" || stage.rfind("shape_", 0) == 0 && !vae ||
@@ -280,6 +199,7 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
                                                           : "texture";
     std::string storage;
     try {
+        Checkpoint input(checkpoint, context);
         context.progress(1, "Hashing source checkpoint");
         auto original_sha = cymcp::sha256_file(checkpoint, context.cancel);
         if (flow) {
@@ -337,11 +257,11 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
                             vae && storage == "fp8" && tensor.dtype != "F8_E4M3" ||
                             vae && storage == "fp16" && tensor.dtype != "F16" && tensor.dtype != "F32")
                             throw cymcp::Error("InvalidWeights", "Unexpected tensor storage: " + key);
-                        conversion.dtype = stage == "birefnet_hr" ? "F16"
-                                           : tensor.dtype == "F8_E4M3" && shape.size() == 2 &&
-                                                   (!flow || key.ends_with(".weight"))
-                                               ? "F8_E4M3"
-                                               : "F32";
+                        conversion.dtype =
+                            stage == "birefnet_hr" ? "F16"
+                            : tensor.dtype == "F8_E4M3" && shape.size() == 2 && key.ends_with(".weight")
+                                ? "F8_E4M3"
+                                : "F32";
                         if (!used.insert(key).second)
                             throw cymcp::Error("InvalidProbeSchema", "Duplicate tensor across VAE stages");
                     }
@@ -388,6 +308,15 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
                                                    {"storage", storage}});
         context.check();
         fs::rename(staging, destination);
+        if (!vae) {
+            try {
+                fs::rename(staged_receipt, final_receipt);
+            } catch (...) {
+                std::error_code ec;
+                fs::rename(destination, staging, ec);
+                throw;
+            }
+        }
         Json receipt = {{"stage", stage},
                         {"nativePreparationVersion", 2},
                         {"source_sha256", original_sha},
@@ -395,6 +324,7 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
                         {"weights", utf8(destination)},
                         {"tensors", used.size()},
                         {"nativePreparation", true},
+                        {"nativeHostLibrary", zml_host_version()},
                         {"createdAt", timestamp()}};
         write_json(destination.parent_path() / (stage + "-installation.json"), receipt);
         context.progress(100, "Prepared native ZML weights");
@@ -405,6 +335,7 @@ Json prepare_checkpoint(RunContext &context, const std::string &stage, const fs:
             fs::remove_all(staging, ec);
         else
             fs::remove(staging, ec);
+        fs::remove(staged_receipt, ec);
         throw;
     }
 }

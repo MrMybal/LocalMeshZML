@@ -126,3 +126,27 @@ The root Windows LocalMeshZML.exe was updated (SHA256
 Its previous binary is retained under runtime/backups/viewer-cpu-a94744e.
 The source uses portable SDL/OpenGL calls; this new GPU path was not run on Linux.
 Existing release archives and the Linux binary were not rebuilt for this fix.
+
+## Shared zml_lib host integration — 2026-11-28
+
+The desktop and CLI now link the static zml::host library from zml_lib revision
+0ddf6d723fb6b5a610c88095954d4250484029b7. The application's duplicate Euler/CFG,
+neighbor-table and subdivision kernels were replaced by C API adapters. The native
+checkpoint converter and generic header validation now run in that library;
+model-specific validation, recipes and VAE partitioning remain in LocalMeshZML.
+
+Verification for this change was configuration, compilation and linking only
+(MSVC Release x64, desktop and CLI), one job at a time under the existing 5% CPU
+background cap. No CTest, existing native/model tests, inference, model conversion,
+GPU capture or Linux VM was run. No runtime/numerical parity result is claimed for
+this consumer integration. Existing validated weights and neural workers were reused.
+
+The root Windows executables were updated, with previous copies retained under
+runtime/backups/before-shared-host-f97d7ab. Logs are retained under
+data/reports/shared-zml-host-20261128. The GPU viewer correction is preserved.
+Linux source/build support was updated, but Linux binaries and release archives
+were not rebuilt for this change.
+
+Build scripts now compile without tests by default. Tests are an explicit opt-in:
+Windows build-windows.ps1 -RunTests, or LOCALMESH_RUN_TESTS=1 for build-linux.sh.
+ZML_HOST_SOURCE_DIR selects the zml_lib checkout; the default is the sibling folder.

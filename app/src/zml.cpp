@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "zml_host_bridge.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -274,61 +275,6 @@ Floats Flow::predict(const Floats &features, const Floats &coords, float timeste
             throw cymcp::Error("InvalidTensor", "Nonfinite flow result");
     return out;
 }
-std::vector<float> neighbor_indices(const std::vector<Coord> &coords) {
-    auto hash = [](const Coord &coord) {
-        uint64_t h = 1469598103934665603ull;
-        for (int value : coord)
-            h = (h ^ uint32_t(value)) * 1099511628211ull;
-        return std::size_t(h ^ (h >> 32));
-    };
-    std::unordered_map<Coord, std::size_t, decltype(hash)> lookup(0, hash);
-    lookup.reserve(coords.size());
-    for (std::size_t i = 0; i < coords.size(); i++)
-        if (!lookup.emplace(coords[i], i).second)
-            throw cymcp::Error("InvalidSparseGrid", "Duplicate coordinates");
-    Floats indices(coords.size() * 27);
-    for (std::size_t i = 0; i < coords.size(); i++) {
-        int tap = 0;
-        for (int x = -1; x <= 1; x++)
-            for (int y = -1; y <= 1; y++)
-                for (int z = -1; z <= 1; z++) {
-                    auto it = lookup.find({coords[i][0] + x, coords[i][1] + y, coords[i][2] + z});
-                    indices[i * 27 + tap++] = float(it == lookup.end() ? coords.size() : it->second);
-                }
-    }
-    return indices;
-}
-Sparse upsample(const Sparse &in, const Floats &combined, std::size_t channels, std::size_t target,
-                const Guide &guide, std::size_t limit) {
-    std::map<Coord, std::size_t> lookup;
-    for (std::size_t i = 0; i < guide.coords.size(); i++)
-        lookup.emplace(guide.coords[i], i);
-    Sparse out;
-    out.width = target + channels / 8;
-    std::size_t stride = combined.size() / in.coords.size();
-    for (std::size_t i = 0; i < in.coords.size(); i++) {
-        auto found = lookup.find(in.coords[i]);
-        if (found == lookup.end())
-            throw cymcp::Error("InvalidSubdivision", "Shape and texture coordinates differ");
-        for (int k = 0; k < 8; k++)
-            if (guide.active[found->second][k]) {
-                if (out.coords.size() >= limit)
-                    throw cymcp::Error("ResourceLimit",
-                                       "Decoded sparse grid exceeds its configured row budget");
-                Coord c;
-                for (int a = 0; a < 3; a++)
-                    c[a] = in.coords[i][a] * 2 + ((k >> a) & 1);
-                out.coords.push_back(c);
-                auto begin = combined.begin() + i * stride;
-                out.values.insert(out.values.end(), begin + k * target, begin + (k + 1) * target);
-                out.values.insert(out.values.end(), begin + target * 8 + k * (channels / 8),
-                                  begin + target * 8 + (k + 1) * (channels / 8));
-            }
-    }
-    if (out.coords.empty())
-        throw cymcp::Error("EmptySubdivision", "Shape decoder predicted no cells");
-    return out;
-}
 std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &c, const Sparse &input, const std::string &name,
                                                  const std::vector<Guide> *guided) {
     Sparse s = input;
@@ -341,7 +287,7 @@ std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &c, const Sparse &in
         throw cymcp::Error("InvalidWeights", "VAE profile mismatch");
     auto stage = [&](int level, const std::string &phase, const Sparse &in, std::size_t output) {
         c.check();
-        auto neighbors = neighbor_indices(in.coords);
+        auto neighbors = neighbor_indices_shared(in.coords, &c);
         Floats packed(in.coords.size() * (in.width + 27));
         for (std::size_t i = 0; i < in.coords.size(); i++) {
             std::copy_n(in.values.data() + i * in.width, in.width, packed.data() + i * (in.width + 27));
@@ -390,7 +336,7 @@ std::pair<Sparse, std::vector<Guide>> decode_vae(RunContext &c, const Sparse &in
                 throw cymcp::Error("InvalidSubdivision", "Texture decoder needs four shape guides");
             guide = guided->at(level);
         }
-        s = upsample(s, combined, widths[level], target, guide, c.config.max_decoded_rows);
+        s = upsample_shared(s, combined, widths[level], target, guide, c.config.max_decoded_rows, &c);
         s.values = stage(level, "post", s, target);
         s.width = target;
     }

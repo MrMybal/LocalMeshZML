@@ -18,6 +18,20 @@ Native dual-grid extraction -> QEM simplification -> xatlas -> material bake -> 
                            \-> original dual-grid quad OBJ
 ```
 
+LocalMeshZML links zml_lib's `zml::host` target statically. `src/zml_host.cpp`
+adapts Euler/CFG, 27-neighbor tables and sparse subdivisions to the existing
+persistent ZML workers. Native `prepare.cpp` retains model architecture checks,
+probe schemas, phase partitioning and rotary-cache policy; the shared host library
+inspects SafeTensors headers and converts the tensor bytes in 1 MiB chunks.
+Strided subdivisions consume VAE output buffers in place, ignoring their eight
+trailing shape-guide logits. No second full decoder buffer is required.
+
+Callbacks remain synchronous in the existing job. The adapter catches exceptions
+before crossing the C ABI, forwards progress/cancellation and rethrows the original
+host error afterwards. Row budgets, the sampler scratch-memory budget, process
+ownership, Windows Job Object limits and the RAM watcher remain enforced by the
+application. The library creates no process or thread. Existing preparation-v2
+installations remain valid; integration does not trigger reconversion.
 CyToolsCore's Python scheduler cannot be used in a Python-free process. The native
 host implements its documented C++ callback contract and portable schemas. All
 frontends share the same in-process queue, ownership and cancellation. The runtime

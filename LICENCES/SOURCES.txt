@@ -7,3 +7,6 @@ CyMCPSDK HTTP uses libcurl: https://curl.se/libcurl/
 The Windows wheel links libcurl 8.23.0 statically with Windows Schannel for TLS.
 The CyModelHub client still links the system Windows HTTP and cryptographic APIs.
 When redistributing libcurl and additional TLS dependencies, retain their notices.
+
+Native host kernels: zml_lib / zml::host, statically linked, revision 0ddf6d723fb6b5a610c88095954d4250484029b7.
+Apache-2.0; see zml_host-Apache-2.0.txt and zml_host-NOTICE.txt.
