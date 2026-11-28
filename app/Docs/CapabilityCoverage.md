@@ -10,7 +10,7 @@ trained-model inference. All exposed generation fields reach the native implemen
 | BiRefNet foreground | ZML, existing meaningful alpha respected | Image/protocol tests; native interpolation differs from Pillow |
 | DINOv3 conditioning | ZML FP32 tensor protocol | Dimensions / byte count / placement checked |
 | Occupancy, shape, texture diffusion | Native seeded noise, Euler, CFG, time shift, CFG rescale | Native tests; RNG differs from PyTorch, no bit-identical seed claim |
-| Sparse shape / texture VAE | Native 27-neighbor tables and four subdivision guides | Geometry and protocol tests |
+| Sparse shape / texture VAE | Native 27-neighbor tables and four subdivision guides | Actual CPU phase tests on both systems; 513 rows exercise full and partial tiles |
 | Material export | Native QEM simplification, xatlas, sparse trilinear bake, PNG, GLB | Export reopened in tests; base color / roughness, metalness forced zero |
 | Triangle budget | Native meshoptimizer QEM and dense-surface voxel repair before UV; 50,000 default, zero keeps the surface | Closed sphere and intersecting-grid volume/topology checks; repair can merge sub-grid details |
 | Quad export | Original dual-grid connectivity, companion OBJ | This is not budgeted quad retopology |
@@ -28,7 +28,7 @@ trained-model inference. All exposed generation fields reach the native implemen
 | Model download / conversion wizard | Native installer and SafeTensors preparer | Ten official artifacts resolved and hash-verified; nine stages prepared natively |
 | CyModelHub | Native client, startup detection, in-place registration, resumable downloads | Actual shared service exercised; credentials never serialized; GPL service remains external |
 | GitHub updates / rollback | Not configured | No application GitHub repository was invented |
-| Linux | Actual x64 desktop and CLI build, native contracts and French UI capture | Tested in Ubuntu VM; neural probes and full inference still require Linux validation |
+| Linux | Native x64 desktop/CLI, five CPU ZML workers and shared relocatable runtime | Ubuntu 24.04: 99 native checks and 24 real-model CPU cases passed; full-image generation remains unvalidated |
 
 Full native parity requires porting the missing features above and running numerical
 and full-model image-to-GLB comparisons on each advertised backend and platform.

@@ -25,8 +25,8 @@ fixe révision, taille et SHA-256 ; les téléchargements sont reprenables et le
 conversions sont natives. Les modèles existants sont enregistrés sans déplacement.
 DINOv3 nécessite l’accès approuvé par Hugging Face ou un fichier local déjà vérifié.
 Le token facultatif reste en mémoire. Aucun poids ni token n’est inclus dans les
-archives de distribution. Les dix fichiers des trois paliers sont déjà installés
-et configurés sur cette machine.
+archives de distribution. Dans le dépôt local de développement Windows, les dix
+fichiers des trois paliers sont déjà installés et configurés.
 
 **Runtime ZML** : les cinq probes Windows ont été compilées avec le fork `zml_win`
 et sont installées dans `runtime/zml`. Le runtime local est configuré sur CPU pour
@@ -56,10 +56,14 @@ le dossier choisi. Les journaux sont sélectionnables et entièrement copiables.
 et chargement de configurations JSON versionnées, autosave facultative et serveur
 MCP/HTTP local. Charger une configuration ne lance aucun calcul.
 
-**Linux** : le desktop, la CLI et les contrôles natifs ont été compilés et exécutés
-dans une VM Ubuntu x64 ; l’interface française y a été rendue. Les probes ZML Linux
-et l’inférence complète Linux restent à compiler/valider séparément. L’archive Linux
-est donc identifiée comme desktop uniquement.
+**Linux** : l’application, la CLI et les cinq workers ZML CPU sont compilés pour
+Ubuntu x64 (glibc 2.39). Les 99 contrôles natifs et les 24 essais de modèles réels
+passent, comme sous Windows. La vue 3D française affiche le GLB du samouraï dans
+les deux systèmes. L’archive Linux comprend le runtime CPU et ses fichiers de
+chargement relocalisables. Les poids restent à installer séparément.
+Une génération complète depuis une photo n’a pas été validée sous Linux : la VM
+de 8 Gio ne satisfait pas la réserve mémoire de production. Les essais de modèles
+emploient de petits tenseurs ; ils ne démontrent pas la parité de qualité finale.
 
 **CLI et IA** : `LocalMeshZML-cli.exe --cli describe`,
 `LocalMeshZML-cli.exe --mcp` (stdio) ou service local depuis Options.

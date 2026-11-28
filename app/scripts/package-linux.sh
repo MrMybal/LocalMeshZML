@@ -1,5 +1,14 @@
 #!/usr/bin/env sh
 set -eu
+if [ "${LOCALMESH_PACKAGE_LIMITED:-0}" != 1 ]; then
+  export LOCALMESH_PACKAGE_LIMITED=1
+  allowed=$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)
+  segment=${allowed%%,*}
+  first=${segment%%-*}
+  last=${segment##*-}
+  if [ "$first" -lt "$last" ]; then allowed="$first-$((first+1))"; else allowed="$first"; fi
+  exec taskset -c "$allowed" nice -n 15 sh "$0" "$@"
+fi
 tool_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 binary_root=${1:-$tool_root/runtime/build-linux/bin}
 output_root=${2:-$tool_root/runtime/packages}
@@ -16,5 +25,5 @@ cp -a "$tool_root/runtime/zml" "$destination/runtime/"
 chmod +x "$destination/LocalMeshZML" "$destination/LocalMeshZML-cli" "$destination/LocalMeshZML.sh"
 # App sources are included; trained weights, private settings/jobs and test executables are excluded.
 tar -czf "$destination.tar.gz" -C "$output_root" "$name"
-sha256sum "$destination.tar.gz" > "$destination.tar.gz.sha256"
+(cd "$output_root" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
 cat "$destination.tar.gz.sha256"

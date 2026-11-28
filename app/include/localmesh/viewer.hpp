@@ -16,8 +16,13 @@ class Viewer {
     int scene_ = 0;
     bool free_ = false, wire_ = false, dirty_ = true, grid_ = true, unlit_ = false;
     int width_ = 640, height_ = 480;
+    SDL_FRect viewport_{};
+    ImVec4 last_clip_{};
+    unsigned present_calls_ = 0;
+    bool presentation_ok_ = false;
     std::string filename_, error_;
     void render();
+    void present(const ImDrawCmd *);
 
   public:
     explicit Viewer(SDL_Renderer *renderer) : renderer_(renderer) {}
@@ -27,6 +32,7 @@ class Viewer {
     }
     void open(const fs::path &);
     void draw();
+    void capture_preview(const fs::path &);
     bool loaded() const {
         return !mesh_.indices.empty();
     }

@@ -61,8 +61,12 @@ sh app/scripts/build-linux.sh
 This build was actually exercised in Ubuntu x64. Native Windows ZML executables and
 DLLs cannot be used on Linux. Build the same five Bazel targets on Linux against a
 Linux-compatible ZML checkout using that project's pinned Bazel/Zig toolchains;
-place the resulting ELF workers in `runtime/zml/bin` and choose Linux PJRT backends.
-Linux neural workers are not part of the tested desktop-only Linux archive.
+install them with `sh app/scripts/install-zml-runtime.sh /path/to/zml_lib`.
+The installer copies the five ELF workers and one shared CPU sandbox, with
+relative per-worker runfiles links. The full Linux archive includes that CPU
+runtime; it has been exercised with actual checkpoints after relocation.
+The tested system is Ubuntu 24.04 x64, glibc 2.39; other distributions may require
+their system libraries or a native rebuild. Windows DLLs are not Linux backends.
 The Linux host and workers inherit a maximum of two CPU affinities and nice 15.
 Development builds can use a tighter cgroup quota; the current validation build
 uses CPUQuota=50%, MemoryMax=6G, MemorySwapMax=4G, Nice=19 and idle disk priority.
@@ -79,6 +83,8 @@ notices. It excludes checkpoints, task data, credentials, machine settings, test
 and build caches. `-WithoutZmlRuntime` explicitly builds a desktop-only archive.
 Windows packaging inherits the same low resource budget as compilation, and writes
 a SHA-256 sidecar next to the archive.
+Linux packaging uses at most two CPU affinities and nice 15, preserves tighter
+inherited limits, and writes a checksum with a relocatable archive filename.
 
 The GUI and a direct local CLI/MCP host share one data directory and an exclusive
 queue lock. When the GUI is open, enable its local service in Options and connect

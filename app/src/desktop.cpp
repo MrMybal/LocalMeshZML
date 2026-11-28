@@ -894,6 +894,8 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), host.renderer);
         if (max_frames && ++frames >= max_frames) {
             if (!capture.empty()) {
+                if (viewer.loaded())
+                    viewer.capture_preview(path(capture));
                 auto *surface = SDL_RenderReadPixels(host.renderer, nullptr);
                 if (!surface || !SDL_SaveBMP(surface, capture.c_str()))
                     throw cymcp::Error("CaptureFailed", SDL_GetError());

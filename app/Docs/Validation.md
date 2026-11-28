@@ -10,8 +10,8 @@ executables compile. Linux x64: actual Ninja/GCC build and CTest in the existing
 Ubuntu VM (glibc 2.39). The French desktop also renders with SDL's software driver.
 No Python or PyTorch is embedded, launched or imported by either application.
 
-99 native checks pass on Windows under the enforced background budget. The previous
-Linux desktop build passed 89 checks; the updated Linux build is in progress.
+99 native checks pass on each of Windows and Linux under the enforced background
+budgets. Linux CTest completed in the Ubuntu validation VM.
 Checks cover real Core C++ dispatch, stdio and HTTP MCP discovery,
 isolation between clients, automatic private input copies, export-before-cleanup,
 temporary session cleanup, bounded cancellation of a silent owned subprocess,
@@ -45,11 +45,15 @@ NVIDIA GeForce RTX 3090, and reported `backend=cuda pjrt=iree_cuda ... shards=1`
 Initial IREE constant evaluation required the embedded ELF linker; that tool is
 now included in the runtime. BiRefNet uses its staged GPU path.
 
-Actual Windows CPU tests now pass all 24 trained-model cases: BiRefNet-HR, DINOv3,
+Actual Windows and Linux CPU tests each pass all 24 trained-model cases: BiRefNet-HR, DINOv3,
 occupancy decoder, three diffusion networks, and all 18 shape/texture VAE phases.
 The VAE tests use 513 sparse rows to exercise both full and partial 512-row tiles.
 These are small-input integration checks, not full-image quality comparisons.
 Every result has finite-value, exact byte-count and CPU placement verification.
+Linux records 24 placements with `backend=cpu pjrt=cpu device=cpu:0 shards=1`.
+The five actual Linux ELF workers and shared CPU runfiles were built, installed
+and tested after relocation. Summary statistics closely match the Windows small
+inputs; this is not a full numerical parity comparison against the original engine.
 
 The actual draft CPU validation used the original samurai/front.png, seed 42,
 eight steps per sampler and a 2048 texture atlas. All neural stages completed,
@@ -64,16 +68,21 @@ fields were replayed through the corrected production finishing primitives:
 cleanup, xatlas and sparse material baking. The result has 36,089 triangles,
 50,572 UV vertices and embedded 2048 base-color and metallic/roughness PNGs.
 The official Khronos glTF validator reports zero errors and zero warnings.
-The actual model was reopened in the native French desktop using SDL software
-rendering and a hidden window. The viewer now preserves aspect ratio and tiles
-its image quad to avoid SDL's software triangle-area integer overflow.
+The actual model was reopened and visually checked in the native French desktop
+on both systems using SDL software rendering and hidden windows. The viewer
+preserves aspect ratio and presents its rasterized viewport with SDL's texture
+blit, avoiding large-triangle limits in image geometry. Explicit `--capture` also
+writes a raw viewport BMP and rendering counters for diagnosing presentation.
 This establishes a real checkpoint-to-GLB result with Windows neural origin and
 Windows finishing. The finishing replay is recorded explicitly; no second full
 sampler run was required. It does not establish numerical or visual parity with
 the original engine, or quality for other images and tiers.
 
-ROCm and Vulkan have not been validated end to end. Linux neural inference has not
-been validated; the Linux desktop/host results do not imply that it has.
+ROCm and Vulkan have not been validated end to end. Linux validation covers actual
+small-input neural components, the complete fixture protocol and the native viewer.
+It does not include full-image sampling and export with trained checkpoints on Linux.
+The eight-GiB validation VM cannot meet production's six-GiB working headroom plus
+RAM reserve; that admission rule was not bypassed.
 
 ## Evidence on the development machine
 
@@ -84,6 +93,8 @@ The completed real export, finishing report, placement provenance and Khronos
 report are under `data/reports/real-finishing-repair-windows/`. Its source decoded
 checkpoint is retained under the separate `real-generation-background/data/`
 validation root, not the application's ordinary task history.
+Linux build/test logs, 24-case CPU report, viewport counters and visually checked
+French captures are copied to `data/reports/linux-native-20261128/`.
 Run `app/scripts/validate-generation.ps1` with PowerShell 7 to reproduce a retained
 native generation. The report records actual placement for every successful stage.
 

@@ -121,8 +121,62 @@ void Viewer::render() {
                                      height_);
     if (!texture_)
         throw cymcp::Error("RendererFailed", SDL_GetError());
-    SDL_UpdateTexture(texture_, nullptr, pixels_.data(), width_ * 4);
+    if (!SDL_UpdateTexture(texture_, nullptr, pixels_.data(), width_ * 4))
+        throw cymcp::Error("RendererFailed", SDL_GetError());
+    SDL_SetTextureBlendMode(texture_, SDL_BLENDMODE_NONE);
+    SDL_SetTextureScaleMode(texture_, SDL_SCALEMODE_LINEAR);
     dirty_ = false;
+}
+void Viewer::present(const ImDrawCmd *command) {
+    present_calls_++;
+    const auto *data = ImGui::GetDrawData();
+    float scale_x = 1, scale_y = 1;
+    SDL_GetRenderScale(renderer_, &scale_x, &scale_y);
+    scale_x = scale_x == 1 ? data->FramebufferScale.x : 1;
+    scale_y = scale_y == 1 ? data->FramebufferScale.y : 1;
+    const float left = std::max(viewport_.x, command->ClipRect.x),
+                top = std::max(viewport_.y, command->ClipRect.y),
+                right = std::min(viewport_.x + viewport_.w, command->ClipRect.z),
+                bottom = std::min(viewport_.y + viewport_.h, command->ClipRect.w);
+    last_clip_ = {left, top, right, bottom};
+    if (right <= left || bottom <= top)
+        return;
+    SDL_Rect clip{int(std::floor((left - data->DisplayPos.x) * scale_x)),
+                  int(std::floor((top - data->DisplayPos.y) * scale_y)),
+                  int(std::ceil((right - left) * scale_x)), int(std::ceil((bottom - top) * scale_y))};
+    SDL_FRect destination{(viewport_.x - data->DisplayPos.x) * scale_x,
+                          (viewport_.y - data->DisplayPos.y) * scale_y, viewport_.w * scale_x,
+                          viewport_.h * scale_y};
+    SDL_Rect previous_clip;
+    const bool clipped = SDL_RenderClipEnabled(renderer_);
+    SDL_GetRenderClipRect(renderer_, &previous_clip);
+    SDL_SetRenderClipRect(renderer_, &clip);
+    // The preview is already rasterized. SDL's texture blit avoids large
+    // triangle interpolation limits and differences in ImGui image batching.
+    presentation_ok_ = SDL_RenderTexture(renderer_, texture_, nullptr, &destination);
+    if (!presentation_ok_)
+        error_ = SDL_GetError();
+    SDL_SetRenderClipRect(renderer_, clipped ? &previous_clip : nullptr);
+}
+void Viewer::capture_preview(const fs::path &capture) {
+    const auto rendered =
+        std::count_if(depth_.begin(), depth_.end(), [](float value) { return std::isfinite(value); });
+    auto metadata = capture;
+    metadata += ".viewer.json";
+    write_json(metadata, {{"renderer", SDL_GetRendererName(renderer_)},
+                          {"present_calls", present_calls_},
+                          {"presentation_ok", presentation_ok_},
+                          {"rasterized_pixels", rendered},
+                          {"viewport", {viewport_.x, viewport_.y, viewport_.w, viewport_.h}},
+                          {"clip", {last_clip_.x, last_clip_.y, last_clip_.z, last_clip_.w}},
+                          {"error", error_}});
+    auto *surface =
+        SDL_CreateSurfaceFrom(width_, height_, SDL_PIXELFORMAT_ABGR8888, pixels_.data(), width_ * 4);
+    auto preview = capture;
+    preview += ".preview.bmp";
+    if (!surface || !SDL_SaveBMP(surface, utf8(preview).c_str()))
+        throw cymcp::Error("CaptureFailed", SDL_GetError());
+    SDL_DestroySurface(surface);
 }
 void Viewer::draw() {
     if (!error_.empty())
@@ -167,18 +221,12 @@ void Viewer::draw() {
     ImGui::Dummy(display);
     bool hovered = ImGui::IsItemHovered();
     auto &io = ImGui::GetIO();
-    // SDL's software triangle path stores texture-coordinate * area in an int.
-    // A single large image quad can overflow and lose half its image. Small
-    // tiles avoid that limit, including on displays with a large pixel scale.
-    const float tile = 256.f / std::max({1.f, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y});
-    const auto texture = ImTextureRef(ImTextureID(reinterpret_cast<uintptr_t>(texture_)));
-    for (float y = 0; y < display.y; y += tile)
-        for (float x = 0; x < display.x; x += tile) {
-            const float x1 = std::min(x + tile, display.x), y1 = std::min(y + tile, display.y);
-            ImGui::GetWindowDrawList()->AddImage(
-                texture, {origin.x + x, origin.y + y}, {origin.x + x1, origin.y + y1},
-                {x / display.x, y / display.y}, {x1 / display.x, y1 / display.y});
-        }
+    viewport_ = {origin.x, origin.y, display.x, display.y};
+    ImGui::GetWindowDrawList()->AddCallback(
+        [](const ImDrawList *, const ImDrawCmd *command) {
+            static_cast<Viewer *>(command->UserCallbackData)->present(command);
+        },
+        this);
     if (hovered) {
         if (io.MouseWheel) {
             distance_ = std::max(1e-7f, distance_ * std::exp(-io.MouseWheel * .12f));
