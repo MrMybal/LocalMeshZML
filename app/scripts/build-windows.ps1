@@ -38,4 +38,6 @@ $ctestExe = Join-Path (Split-Path $cmakeExe -Parent) 'ctest.exe'
 if ($LASTEXITCODE) { throw 'Native verification failed.' }
 Copy-Item -LiteralPath (Join-Path $buildDir 'bin\LocalMeshZML.exe'), (Join-Path $buildDir 'bin\LocalMeshZML-cli.exe'), (Join-Path $buildDir 'bin\cytools_communication.dll'), (Join-Path $buildDir 'bin\SDL3.dll') -Destination $toolRoot -Force
 Get-ChildItem -LiteralPath (Join-Path $buildDir 'bin') -Filter '*.dll' -File | Copy-Item -Destination $toolRoot -Force
+& (Join-Path $toolRoot 'LocalMeshZML-cli.exe') --manifest | Set-Content -LiteralPath (Join-Path $toolRoot 'app\CyTool.json') -Encoding utf8NoBOM
+if ($LASTEXITCODE) {throw 'Native manifest generation failed.'}
 Write-Output (Join-Path $toolRoot 'LocalMeshZML.exe')

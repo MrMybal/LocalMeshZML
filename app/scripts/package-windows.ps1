@@ -33,6 +33,8 @@ if (!$WithoutZmlRuntime) {
     }
 }
 # Checkpoints, machine settings, credentials, jobs, Python, test executables and build caches are excluded.
+& (Join-Path $releaseRoot 'LocalMeshZML-cli.exe') --manifest | Set-Content -LiteralPath (Join-Path $releaseRoot 'app\CyTool.json') -Encoding utf8NoBOM
+if ($LASTEXITCODE) {throw 'Native package manifest generation failed.'}
 $archive=$releaseRoot+'.zip'
 Compress-Archive -LiteralPath $releaseRoot -DestinationPath $archive
 $hash=Get-FileHash -LiteralPath $archive -Algorithm SHA256

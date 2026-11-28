@@ -23,6 +23,7 @@ cp "$tool_root/LocalMeshZML.sh" "$tool_root/README.md" "$tool_root/LISEZ-MOI.md"
 cp -a "$tool_root/app" "$tool_root/LICENCES" "$destination/"
 cp -a "$tool_root/runtime/zml" "$destination/runtime/"
 chmod +x "$destination/LocalMeshZML" "$destination/LocalMeshZML-cli" "$destination/LocalMeshZML.sh"
+"$destination/LocalMeshZML-cli" --manifest > "$destination/app/CyTool.json"
 # App sources are included; trained weights, private settings/jobs and test executables are excluded.
 tar -czf "$destination.tar.gz" -C "$output_root" "$name"
 (cd "$output_root" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")

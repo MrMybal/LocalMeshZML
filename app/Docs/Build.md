@@ -85,6 +85,9 @@ Windows packaging inherits the same low resource budget as compilation, and writ
 a SHA-256 sidecar next to the archive.
 Linux packaging uses at most two CPU affinities and nice 15, preserves tighter
 inherited limits, and writes a checksum with a relocatable archive filename.
+Build and package scripts regenerate `app/CyTool.json` with the native CLI so its
+launch commands match the operating system instead of carrying Windows `.exe`
+names into Linux packages.
 
 The GUI and a direct local CLI/MCP host share one data directory and an exclusive
 queue lock. When the GUI is open, enable its local service in Options and connect
