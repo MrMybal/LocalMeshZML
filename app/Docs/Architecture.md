@@ -62,9 +62,14 @@ Original engine ZML configurations can be imported. The additional
 normalizations and sampler settings. Runtime DLL settings are trusted host settings,
 restricted to named PJRT/compiler/device environment keys. They are not job arguments.
 
-Windows and Linux use SDL3 for the window and Dear ImGui rendering. The embedded 3D
-viewer uses a native CPU rasterizer, texture mapping, orbit/pan/zoom and free movement.
-Its lighting is a simplified preview, not a photometric validation renderer.
+Windows and Linux use SDL3 for the window and Dear ImGui rendering. The desktop prefers
+the OpenGL renderer so its embedded 3D viewport can retain vertex/index buffers and
+material textures on the device, with a depth-buffered render target shared with SDL.
+Camera changes submit indexed draws without rasterizing or reading pixels on the CPU.
+An explicit capture is the only GPU readback; double-click picking uses a CPU ray query.
+The native CPU rasterizer remains available for software/headless drivers. Camera input
+is applied before drawing, idle drags do not invalidate the image, and framing reuses
+cached bounds without reopening the GLB. Preview lighting is simplified, not photometric.
 
 The CyModelHub MIT client detects and hashes persistent local models in the
 background, registers them in place and retries an unavailable shared service.

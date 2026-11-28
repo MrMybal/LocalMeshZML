@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "viewer_gpu.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cyui/Core.h>
@@ -11,9 +12,28 @@ float edge(ImVec2 a, ImVec2 b, ImVec2 c) {
     return (c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x);
 }
 } // namespace
+Viewer::Viewer(SDL_Renderer *renderer) : renderer_(renderer) {
+    try {
+        gpu_ = std::make_unique<ViewerGpu>(renderer);
+    } catch (const std::exception &e) {
+        gpu_error_ = e.what();
+    }
+}
+Viewer::~Viewer() {
+    gpu_.reset();
+    if (texture_)
+        SDL_DestroyTexture(texture_);
+}
+void Viewer::frame() {
+    target_ = center_;
+    distance_ = std::max(.001f, radius_ * 2.6f);
+    dirty_ = true;
+}
 void Viewer::open(const fs::path &p) {
     try {
         auto mesh = read_glb(p);
+        if (mesh.vertices.empty() || mesh.indices.empty())
+            throw cymcp::Error("InvalidMesh", "The mesh is empty");
         mesh_ = std::move(mesh);
         filename_ = utf8(p);
         error_.clear();
@@ -23,19 +43,46 @@ void Viewer::open(const fs::path &p) {
                 (&lo.x)[a] = std::min((&lo.x)[a], (&v.position.x)[a]);
                 (&hi.x)[a] = std::max((&hi.x)[a], (&v.position.x)[a]);
             }
-        target_ = (lo + hi) * .5f;
-        distance_ = std::max(.001f, std::sqrt(dot(hi - lo, hi - lo)) * 1.3f);
-        dirty_ = true;
+        center_ = (lo + hi) * .5f;
+        radius_ = std::sqrt(dot(hi - lo, hi - lo)) * .5f;
+        upload_ = true;
+        frame();
     } catch (const std::exception &e) {
         error_ = e.what();
     }
 }
 void Viewer::render() {
+    auto started = SDL_GetPerformanceCounter();
+    auto completed = [&] {
+        auto elapsed = 1000. * (SDL_GetPerformanceCounter() - started) / SDL_GetPerformanceFrequency();
+        if (!render_calls_)
+            first_render_ms_ = elapsed;
+        render_ms_[render_calls_++ % render_ms_.size()] = elapsed;
+        dirty_ = false;
+    };
     auto &palette = cyui::palette();
     uint32_t bg = scene_ == 1 ? palette.bg3 : palette.bg0;
+    if (gpu_) {
+        try {
+            gpu_->render(renderer_, texture_, width_, height_, mesh_, upload_,
+                         {target_, yaw_, pitch_, distance_, radius_, exposure_, scene_, grid_, wire_, unlit_,
+                          bg, palette.line, palette.accent});
+            upload_ = false;
+            completed();
+            return;
+        } catch (const std::exception &e) {
+            gpu_error_ = e.what();
+            gpu_.reset();
+            if (texture_) {
+                SDL_DestroyTexture(texture_);
+                texture_ = nullptr;
+            }
+            width_ = 640;
+            height_ = 480;
+        }
+    }
     pixels_.assign(width_ * height_, bg);
     depth_.assign(width_ * height_, std::numeric_limits<float>::infinity());
-    world_.assign(width_ * height_, {});
     Vec3 forward = normalized(
              {-std::sin(yaw_) * std::cos(pitch_), -std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)}),
          right = normalized(cross(forward, {0, 1, 0})), up = cross(right, forward),
@@ -59,6 +106,7 @@ void Viewer::render() {
                 if ((x % (width_ / 12) == 0) || (y % (height_ / 12) == 0))
                     pixels_[y * width_ + x] = palette.line;
     auto light = normalized(scene_ == 2 ? Vec3{-.3f, 1.f, .2f} : Vec3{.4f, .8f, .6f});
+    const auto secondary = normalized(Vec3{-.8f, .2f, -.4f});
     for (std::size_t face = 0; face < mesh_.indices.size(); face += 3) {
         auto ai = mesh_.indices[face], bi = mesh_.indices[face + 1], ci = mesh_.indices[face + 2];
         auto a = screen[ai], b = screen[bi], c = screen[ci];
@@ -90,7 +138,7 @@ void Viewer::render() {
                 auto n = normalized(va.normal * u + vb.normal * v + vc.normal * w);
                 float intensity = unlit_ ? 1.f
                                          : (scene_ == 2 ? .4f : .22f) + .65f * std::abs(dot(n, light)) +
-                                               .13f * std::abs(dot(n, normalized(Vec3{-.8f, .2f, -.4f})));
+                                               .13f * std::abs(dot(n, secondary));
                 float red = .7f, green = .7f, blue = .7f;
                 if (!mesh_.base_color.rgba.empty()) {
                     float tx = va.uv[0] * u + vb.uv[0] * v + vc.uv[0] * w,
@@ -113,7 +161,6 @@ void Viewer::render() {
                         0xff000000u | channel(red) | (channel(green) << 8) | (channel(blue) << 16);
                 }
                 depth_[pixel] = z;
-                world_[pixel] = va.position * u + vb.position * v + vc.position * w;
             }
     }
     if (!texture_)
@@ -125,7 +172,62 @@ void Viewer::render() {
         throw cymcp::Error("RendererFailed", SDL_GetError());
     SDL_SetTextureBlendMode(texture_, SDL_BLENDMODE_NONE);
     SDL_SetTextureScaleMode(texture_, SDL_SCALEMODE_LINEAR);
-    dirty_ = false;
+    completed();
+}
+void Viewer::profile_step() {
+    yaw_ += .025f;
+    pitch_ = .2f + .1f * std::sin(yaw_);
+    wire_ = render_calls_ >= 8 && render_calls_ < 12;
+    unlit_ = render_calls_ >= 12 && render_calls_ < 16;
+    scene_ = render_calls_ >= 16 && render_calls_ < 20 ? 2 : 0;
+    dirty_ = true;
+}
+Json Viewer::performance() const {
+    const size_t count = size_t(std::min<uint64_t>(render_calls_, render_ms_.size()));
+    std::vector<double> samples(render_ms_.begin(), render_ms_.begin() + count);
+    if (render_calls_ > 1 && render_calls_ <= render_ms_.size())
+        samples.erase(samples.begin());
+    std::sort(samples.begin(), samples.end());
+    return {{"render_backend", gpu_ ? "opengl" : "cpu"},
+            {"device", gpu_ ? gpu_->device : SDL_GetRendererName(renderer_)},
+            {"render_calls", render_calls_},
+            {"first_render_cpu_ms", first_render_ms_},
+            {"render_cpu_ms_median", samples.empty() ? 0. : samples[samples.size() / 2]},
+            {"render_cpu_ms_p95", samples.empty() ? 0. : samples[size_t((samples.size() - 1) * .95)]},
+            {"width", width_},
+            {"height", height_},
+            {"gpu_fallback_reason", gpu_error_}};
+}
+void Viewer::pick(float x, float y) {
+    const auto forward = normalized(
+        Vec3{-std::sin(yaw_) * std::cos(pitch_), -std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)});
+    const auto right = normalized(cross(forward, {0, 1, 0})), up = cross(right, forward),
+               eye = target_ - forward * distance_;
+    const auto ray = normalized(forward + right * ((x - width_ * .5f) / (height_ * 1.05f)) +
+                                up * ((height_ * .5f - y) / (height_ * 1.05f)));
+    float best = std::numeric_limits<float>::infinity();
+    for (size_t face = 0; face < mesh_.indices.size(); face += 3) {
+        const auto a = mesh_.vertices[mesh_.indices[face]].position;
+        const auto b = mesh_.vertices[mesh_.indices[face + 1]].position;
+        const auto c = mesh_.vertices[mesh_.indices[face + 2]].position;
+        const auto ab = b - a, ac = c - a, p = cross(ray, ac);
+        const double det = dot(ab, p);
+        if (std::abs(det) <= 1e-12 * std::sqrt(double(dot(ab, ab)) * dot(ac, ac)))
+            continue;
+        const auto t = eye - a;
+        const double u = dot(t, p) / det;
+        if (u < 0 || u > 1)
+            continue;
+        const auto q = cross(t, ab);
+        const double v = dot(ray, q) / det, hit = dot(ac, q) / det;
+        if (v >= 0 && u + v <= 1 && hit > 0 && hit < best)
+            best = float(hit);
+    }
+    if (std::isfinite(best)) {
+        target_ = eye + ray * best;
+        distance_ = std::max(1e-7f, dot(target_ - eye, forward));
+        dirty_ = true;
+    }
 }
 void Viewer::present(const ImDrawCmd *command) {
     present_calls_++;
@@ -159,17 +261,21 @@ void Viewer::present(const ImDrawCmd *command) {
     SDL_SetRenderClipRect(renderer_, clipped ? &previous_clip : nullptr);
 }
 void Viewer::capture_preview(const fs::path &capture) {
+    if (gpu_)
+        gpu_->capture(renderer_, pixels_, depth_);
     const auto rendered =
         std::count_if(depth_.begin(), depth_.end(), [](float value) { return std::isfinite(value); });
     auto metadata = capture;
     metadata += ".viewer.json";
-    write_json(metadata, {{"renderer", SDL_GetRendererName(renderer_)},
-                          {"present_calls", present_calls_},
-                          {"presentation_ok", presentation_ok_},
-                          {"rasterized_pixels", rendered},
-                          {"viewport", {viewport_.x, viewport_.y, viewport_.w, viewport_.h}},
-                          {"clip", {last_clip_.x, last_clip_.y, last_clip_.z, last_clip_.w}},
-                          {"error", error_}});
+    auto record = performance();
+    record.update({{"renderer", SDL_GetRendererName(renderer_)},
+                   {"present_calls", present_calls_},
+                   {"presentation_ok", presentation_ok_},
+                   {"rasterized_pixels", rendered},
+                   {"viewport", {viewport_.x, viewport_.y, viewport_.w, viewport_.h}},
+                   {"clip", {last_clip_.x, last_clip_.y, last_clip_.z, last_clip_.w}},
+                   {"error", error_}});
+    write_json(metadata, record);
     auto *surface =
         SDL_CreateSurfaceFrom(width_, height_, SDL_PIXELFORMAT_ABGR8888, pixels_.data(), width_ * 4);
     auto preview = capture;
@@ -187,7 +293,7 @@ void Viewer::draw() {
         return;
     }
     if (cyui::button(cyui::trLabel("Frame mesh").c_str())) {
-        open(path(filename_));
+        frame();
     }
     ImGui::SameLine();
     if (ImGui::Checkbox(cyui::trLabel("Free camera").c_str(), &free_))
@@ -211,16 +317,15 @@ void Viewer::draw() {
     ImGui::SetNextItemWidth(cyui::dp(150));
     if (ImGui::SliderFloat(cyui::trLabel("Exposure").c_str(), &exposure_, .1f, 3.f))
         dirty_ = true;
-    if (dirty_)
-        render();
     auto available = ImGui::GetContentRegionAvail();
-    float aspect = float(width_) / height_;
+    constexpr float aspect = 4.f / 3.f;
     const float display_height = std::max(1.f, std::min(available.y - cyui::dp(40), available.x / aspect));
     ImVec2 display{display_height * aspect, display_height};
     auto origin = ImGui::GetCursorScreenPos();
     ImGui::Dummy(display);
     bool hovered = ImGui::IsItemHovered();
     auto &io = ImGui::GetIO();
+    const bool moved = io.MouseDelta.x != 0 || io.MouseDelta.y != 0;
     viewport_ = {origin.x, origin.y, display.x, display.y};
     ImGui::GetWindowDrawList()->AddCallback(
         [](const ImDrawList *, const ImDrawCmd *command) {
@@ -232,13 +337,13 @@ void Viewer::draw() {
             distance_ = std::max(1e-7f, distance_ * std::exp(-io.MouseWheel * .12f));
             dirty_ = true;
         }
-        if (!free_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !io.KeyShift) {
+        if (moved && !free_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !io.KeyShift) {
             yaw_ -= io.MouseDelta.x * .007f;
             pitch_ = std::clamp(pitch_ + io.MouseDelta.y * .007f, -1.56f, 1.56f);
             dirty_ = true;
         }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right) ||
-            (free_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !io.KeyShift)) {
+        if (moved && (ImGui::IsMouseDragging(ImGuiMouseButton_Right) ||
+                      (free_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left) && !io.KeyShift))) {
             auto offset =
                 Vec3{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), std::cos(yaw_) * std::cos(pitch_)} *
                 distance_;
@@ -253,8 +358,8 @@ void Viewer::draw() {
         auto right = Vec3{std::cos(yaw_), 0, -std::sin(yaw_)}, up = Vec3{0, 1, 0},
              forward = normalized(Vec3{-std::sin(yaw_) * std::cos(pitch_), -std::sin(pitch_),
                                        -std::cos(yaw_) * std::cos(pitch_)});
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle) ||
-            (io.KeyShift && ImGui::IsMouseDragging(ImGuiMouseButton_Left))) {
+        if (moved && (ImGui::IsMouseDragging(ImGuiMouseButton_Middle) ||
+                      (io.KeyShift && ImGui::IsMouseDragging(ImGuiMouseButton_Left)))) {
             target_ = target_ + right * (-io.MouseDelta.x * distance_ * .002f) +
                       up * (io.MouseDelta.y * distance_ * .002f);
             dirty_ = true;
@@ -281,19 +386,27 @@ void Viewer::draw() {
                 dirty_ = true;
             }
             if (ImGui::IsKeyPressed(ImGuiKey_F))
-                open(path(filename_));
+                frame();
         }
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            int x = std::clamp(int((io.MousePos.x - origin.x) / display.x * width_), 0, width_ - 1),
-                y = std::clamp(int((io.MousePos.y - origin.y) / display.y * height_), 0, height_ - 1);
-            auto pixel = y * width_ + x;
-            if (std::isfinite(depth_[pixel])) {
-                target_ = world_[pixel];
-                distance_ = std::max(1e-7f, depth_[pixel]);
-                dirty_ = true;
-            }
+            pick((io.MousePos.x - origin.x) / display.x * width_,
+                 (io.MousePos.y - origin.y) / display.y * height_);
         }
     }
+    if (gpu_) {
+        const int height = std::clamp(int(std::round(display.y * io.DisplayFramebufferScale.y)), 64, 1200);
+        const int width = int(std::round(height * aspect));
+        if (width != width_ || height != height_) {
+            if (texture_)
+                SDL_DestroyTexture(texture_);
+            texture_ = nullptr;
+            width_ = width;
+            height_ = height;
+            dirty_ = true;
+        }
+    }
+    if (dirty_)
+        render(); // Camera input belongs to this frame, not the next one.
     cyui::textFaint("%zu triangles | %zu vertices", mesh_.indices.size() / 3, mesh_.vertices.size());
     cyui::textFaint(
         "%s",

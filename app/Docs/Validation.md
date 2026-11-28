@@ -101,3 +101,28 @@ native generation. The report records actual placement for every successful stag
 No comparison against the original engine's final mesh or model quality has yet
 been performed. Seeded C++ noise is reproducible within the same implementation;
 it is not the same random stream as PyTorch.
+
+## Targeted viewport performance correction — 2026-11-28
+
+Only the desktop target was incrementally compiled for this correction, with one
+compiler job under the existing 5% CPU background budget. No CTest suite, neural
+worker, model preparation/download, or Linux VM was started. The previous engine
+and trained-model results above were not rerun.
+
+A hidden 24-frame check used the existing 36,089-triangle / 50,572-vertex samurai
+GLB and an isolated application root without a model catalogue. Orbit, wireframe,
+unlit and outdoor lighting modes exercised the new renderer. The viewport used
+OpenGL on NVIDIA GeForce RTX 3090, 933 x 700, with 23 render/present calls,
+71,119 non-background depth pixels, successful presentation and no GPU fallback.
+The final screenshot was visually checked for an upright textured mesh and intact UI.
+
+Elapsed UI-thread time submitting the viewport after initial setup: median
+0.0645 ms, p95 0.1159 ms; first render 19.098 ms. These are submission timings,
+including driver waits, not GPU timer measurements or a display FPS benchmark.
+Reports/capture: data/reports/viewer-gpu-20261128.
+
+The root Windows LocalMeshZML.exe was updated (SHA256
+9483a563f6aff837b995c9ce2b18492f0efcff9a24db4e47f920ed0e6f3c952b).
+Its previous binary is retained under runtime/backups/viewer-cpu-a94744e.
+The source uses portable SDL/OpenGL calls; this new GPU path was not run on Linux.
+Existing release archives and the Linux binary were not rebuilt for this fix.

@@ -105,7 +105,11 @@ struct Host {
         if (!window)
             throw cymcp::Error("WindowFailed", SDL_GetError());
         SDL_SetWindowMinimumSize(window, 960, 680);
-        renderer = SDL_CreateRenderer(window, nullptr);
+        // Keep the native UI renderer and 3D preview in one GPU context.
+        // An explicit driver choice (e.g. software/dummy captures) is respected.
+        renderer = SDL_CreateRenderer(window, SDL_GetHint(SDL_HINT_RENDER_DRIVER) ? nullptr : "opengl");
+        if (!renderer)
+            renderer = SDL_CreateRenderer(window, nullptr);
         if (!renderer)
             throw cymcp::Error("RendererFailed", SDL_GetError());
         SDL_SetRenderVSync(renderer, hidden ? 0 : 1);
@@ -120,7 +124,7 @@ struct Host {
 };
 } // namespace
 int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
-    std::string capture, test_language, open_mesh, test_theme;
+    std::string capture, test_language, open_mesh, test_theme, viewer_profile;
     int test_tab = -1;
     int max_frames = 0;
     for (std::size_t i = 0; i < arguments.size(); i++) {
@@ -129,7 +133,10 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
             max_frames = 16;
         } else if (arguments[i] == "--language" && i + 1 < arguments.size())
             test_language = arguments[++i];
-        else if (arguments[i] == "--open" && i + 1 < arguments.size())
+        else if (arguments[i] == "--viewer-profile" && i + 1 < arguments.size()) {
+            viewer_profile = arguments[++i];
+            max_frames = 24;
+        } else if (arguments[i] == "--open" && i + 1 < arguments.size())
             open_mesh = arguments[++i];
         else if (arguments[i] == "--theme" && i + 1 < arguments.size())
             test_theme = arguments[++i];
@@ -160,7 +167,7 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
         prefs["theme"] = test_theme;
     cyui::setLocale(prefs.value("language", "en").c_str());
     Host host;
-    host.init(!capture.empty());
+    host.init(!capture.empty() || !viewer_profile.empty());
     cyui::Config appearance;
     auto theme = test_theme.empty() ? prefs.value("theme", "mid-grey") : test_theme;
     appearance.themeKey = theme.c_str();
@@ -551,6 +558,8 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
                 ImGui::SameLine();
                 cyui::textFaint(
                     "%s", cyui::tr("Preview of LocalMeshZML exports; simplified material lighting.").c_str());
+                if (!viewer_profile.empty())
+                    viewer.profile_step();
                 viewer.draw();
                 ImGui::EndTabItem();
             }
@@ -893,6 +902,8 @@ int desktop(Runtime &runtime, const std::vector<std::string> &arguments) {
         SDL_RenderClear(host.renderer);
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), host.renderer);
         if (max_frames && ++frames >= max_frames) {
+            if (!viewer_profile.empty())
+                write_json(path(viewer_profile), viewer.performance());
             if (!capture.empty()) {
                 if (viewer.loaded())
                     viewer.capture_preview(path(capture));
